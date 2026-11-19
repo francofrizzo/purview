@@ -1,3 +1,5 @@
+import type { LineFlagKind } from "../lib/codeLinks";
+import { FLAG_LOOK } from "./Findings";
 import { memo, type MouseEvent, type ReactNode } from "react";
 import type { DisplayThread } from "../lib/threads";
 import type { Tok } from "../lib/highlight";
@@ -319,6 +321,7 @@ function Gutter({
   background,
   selected,
   warning,
+  warningKind,
   onSelectDown,
   onSelectEnter,
 }: {
@@ -328,6 +331,8 @@ function Gutter({
   selected?: boolean;
   /** the warnings the analysis found on this line (see `warningLines`), marked left of the number */
   warning?: string;
+  /** their one kind (finding kinds on), drawn as its icon instead of the generic mark */
+  warningKind?: LineFlagKind;
 } & Pick<GutterSelectProps, "onSelectDown" | "onSelectEnter">) {
   const interactive = Boolean(onSelectDown && number !== undefined);
   return (
@@ -357,8 +362,12 @@ function Gutter({
           data-tip={warning}
           aria-label={`Warning: ${warning}`}
           data-testid="line-warning"
+          data-kind={warningKind}
         >
-          <IconWarning width={11} height={11} />
+          {(() => {
+            const Icon = warningKind ? FLAG_LOOK[warningKind].Icon : IconWarning;
+            return <Icon width={11} height={11} />;
+          })()}
         </span>
       ) : null}
       {number ?? ""}
@@ -413,6 +422,7 @@ export interface DiffLineProps extends GutterSelectProps, LineCommentProps, Remo
   changed?: boolean;
   /** the analysis's warnings citing this line, shown in the new-side gutter */
   warning?: string;
+  warningKind?: LineFlagKind;
   onDefinitionClick?: OnDefinitionClick;
   isDefinedInDiff?: IsDefinedInDiff;
 }
@@ -438,6 +448,7 @@ export const DiffLine = memo(function DiffLine({
   pairMoved,
   changed,
   warning,
+  warningKind,
   removedAbove,
   removedBelow,
   onDefinitionClick,
@@ -480,6 +491,7 @@ export const DiffLine = memo(function DiffLine({
           background={gutterBg}
           selected={selectedNew}
           warning={warning}
+          warningKind={warningKind}
           onSelectDown={onSelectDown}
           onSelectEnter={onSelectEnter}
         />
@@ -528,6 +540,7 @@ export interface SplitHalfProps extends LineCommentProps, RemovalMarkerProps {
   changed?: boolean;
   /** see `DiffLineProps.warning` */
   warning?: string;
+  warningKind?: LineFlagKind;
   onDefinitionClick?: OnDefinitionClick;
   isDefinedInDiff?: IsDefinedInDiff;
 }
@@ -555,6 +568,7 @@ function SplitHalf({
   pairMoved,
   changed,
   warning,
+  warningKind,
   removedAbove,
   removedBelow,
   onDefinitionClick,
@@ -599,6 +613,7 @@ function SplitHalf({
           background={gutterBgFor(row.type, moved)}
           selected={selected}
           warning={warning}
+          warningKind={warningKind}
           onSelectDown={onSelectDown}
           onSelectEnter={onSelectEnter}
         />
@@ -678,6 +693,7 @@ export interface SplitDiffLineProps {
   removedBelowLeft?: string;
   /** see `DiffLineProps.warning`; warnings cite new-side lines, so the right half */
   warningRight?: string;
+  warningKindRight?: LineFlagKind;
   onDefinitionClick?: OnDefinitionClick;
   isDefinedInDiff?: IsDefinedInDiff;
 }
@@ -719,6 +735,7 @@ export const SplitDiffLine = memo(function SplitDiffLine({
   removedAboveLeft,
   removedBelowLeft,
   warningRight,
+  warningKindRight,
   onDefinitionClick,
   isDefinedInDiff,
 }: SplitDiffLineProps) {
@@ -772,6 +789,7 @@ export const SplitDiffLine = memo(function SplitDiffLine({
         pairMoved={movedLeft}
         changed={changedRight}
         warning={warningRight}
+        warningKind={warningKindRight}
         onDefinitionClick={onDefinitionClick}
         isDefinedInDiff={isDefinedInDiff}
       />

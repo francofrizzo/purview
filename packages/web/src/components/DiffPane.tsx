@@ -5,7 +5,9 @@ import { baseName, lineRangeRef } from "../lib/chatRefs";
 import { hunkHint } from "../lib/hunkHints";
 import { InlineMarkdown } from "./Markdown";
 import { isRangeInDiff, lineAnchor } from "../lib/comments";
-import { warningLines } from "../lib/codeLinks";
+import { lineFlagKind, warningLines } from "../lib/codeLinks";
+import { useExperiment } from "../lib/experiments";
+import { FLAG_LOOK } from "./Findings";
 import { buildThreadGroups, itemCount, threadRange, type DisplayThread, type ThreadGroups } from "../lib/threads";
 import {
   buildMoveIndex,
@@ -676,12 +678,26 @@ export function DiffPane({
     [hunks, highlight, detail.diff],
   );
   // The lines the analysis's warnings cite, marked in the new-side gutter.
+  // With finding kinds on, each mark shows its kind, and the architecture
+  // deviations' lines are marked too.
+  const kinds = useExperiment("findingKinds");
+  const architectureOn = useExperiment("architecture");
+  const deviations = kinds && architectureOn ? detail.state.architecture?.deviations : undefined;
   const warnings = useMemo(
-    () => warningLines(detail.state.units, detail.files.files),
-    [detail.state.units, detail.files.files],
+    () => warningLines(detail.state.units, detail.files.files, deviations),
+    [detail.state.units, detail.files.files, deviations],
   );
-  const warningAt = (path: string, line: number | undefined) =>
-    line === undefined ? undefined : warnings.get(`${path}:${line}`)?.join("\n\n");
+  const warningAt = (path: string, line: number | undefined) => {
+    const flags = line === undefined ? undefined : warnings.get(`${path}:${line}`);
+    if (!flags) return undefined;
+    return flags
+      .map((f) => (kinds && f.kind ? `${FLAG_LOOK[f.kind].label}: ${f.text}` : f.text))
+      .join("\n\n");
+  };
+  const warningKindAt = (path: string, line: number | undefined) => {
+    const flags = kinds && line !== undefined ? warnings.get(`${path}:${line}`) : undefined;
+    return flags ? lineFlagKind(flags) : undefined;
+  };
   // Its pure deletions: "K lines removed" markers, per hunk, by unified row,
   // and the same by split row (split draws them on the left half).
   const removalsByHunk = useMemo(
@@ -3823,6 +3839,7 @@ export function DiffPane({
           }
           onSelectEnter={onQuote ? (side, line) => extendSelect(path, side, line) : undefined}
           warningRight={warningAt(path, right?.row.newNumber)}
+          warningKindRight={warningKindAt(path, right?.row.newNumber)}
           movedLeft={left ? movedAt(row.hunkId, row.entry.hunk, left.index, left.row.type) : false}
           movedRight={
             right ? movedAt(row.hunkId, row.entry.hunk, right.index, right.row.type) : false
@@ -3853,6 +3870,7 @@ export function DiffPane({
         wholeFileAdded={row.entry.file.status === "added"}
         changed={markedByHunk.get(row.hunkId)?.has(row.lineIdx) ?? false}
         warning={warningAt(row.entry.file.path, line.newNumber)}
+        warningKind={warningKindAt(row.entry.file.path, line.newNumber)}
         removedAbove={removalTitle(removal?.above, removal?.aboveIn)}
         removedBelow={removalTitle(removal?.below, removal?.belowIn)}
         comments={anchor ? grouped.byLine.get(anchor) : undefined}

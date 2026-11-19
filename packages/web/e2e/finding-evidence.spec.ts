@@ -13,6 +13,8 @@ test("a finding's evidence opens the places the diff shows and leaves the rest a
   // The file and the line show; the folders are on hover.
   await expect(evidence).toContainText("ledger.ts 17");
   await expect(evidence).not.toContainText("src/billing/");
+  // The analysis's own words read as prose; only places are in code type.
+  await expect(evidence.locator("[data-place]")).toHaveText(["refund.ts 64", "ledger.ts 17", "refund*_test.ts"]);
   await evidence.getByRole("button", { name: "src/billing/ledger.ts:17" }).click();
   const header = hunkHeader(page, "a1b2c3d4e5f60005");
   await expect(header).toHaveAttribute("data-focused", "true");
@@ -62,6 +64,8 @@ test("with finding kinds on, a warning says its kind, and a unit's architecture 
   const finding = page.getByTestId("unit-finding").first();
   await expect(finding).toHaveAttribute("data-kind", "bug");
   await expect(finding).toContainText("Possible bug");
+  // The diff's gutter marks the cited line with the kind's icon.
+  await expect(page.locator('[data-testid="line-warning"][data-kind="bug"]').first()).toBeAttached();
 
   await openUnit(page, UNITS.reconcile);
   const toggle = page.getByTestId("findings-toggle");
@@ -83,4 +87,5 @@ test("with finding kinds off, a warning shows no kind and a unit no deviation", 
   await expect(page.getByTestId("unit-finding").first()).not.toHaveAttribute("data-kind", /.+/);
   await expect(page.getByTestId("unit-finding").first()).not.toContainText("Possible bug");
   await expect(page.getByTestId("unit-deviation")).toHaveCount(0);
+  await expect(page.locator('[data-testid="line-warning"][data-kind]')).toHaveCount(0);
 });

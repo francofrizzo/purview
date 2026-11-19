@@ -5,6 +5,10 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## Unreleased
+
+- **Fix:** a long file name in a finding's evidence no longer runs past the edge of the sidebar.
+
 ## 2026.11.19.1
 
 - **Copy a finding for an agent.** Hover a warning in a unit's findings and click the bot icon to copy it as a task.

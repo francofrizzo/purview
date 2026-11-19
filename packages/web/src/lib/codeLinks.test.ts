@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrDetail } from "../api/types";
-import { codeLinker, evidenceParts, hunkAtLine, nearestHunk, resolveCodeTarget, resolveDiffPath, warningLines } from "./codeLinks";
+import { codeLinker, evidenceParts, hunkAtLine, nearestHunk, resolveCodeTarget, resolveDiffPath, lineFlagKind, warningLines } from "./codeLinks";
 
 const files = [
   { path: "pkg/openairesponses/rollout.go" },
@@ -102,7 +102,7 @@ describe("warningLines", () => {
       [{ findings: [{ severity: "warning", text: "w", evidence: "src/payments/refund.ts:64, ledger.ts:17" }] }],
       files,
     );
-    expect([...out]).toEqual([["src/billing/ledger.ts:17", ["w"]]]);
+    expect([...out]).toEqual([["src/billing/ledger.ts:17", [{ text: "w" }]]]);
   });
 
   it("gathers two warnings on one line, and ignores notes and places without a line", () => {
@@ -118,7 +118,19 @@ describe("warningLines", () => {
       ],
       files,
     );
-    expect([...out]).toEqual([["src/api/pay.ts:9", ["a", "b"]]]);
+    expect([...out]).toEqual([["src/api/pay.ts:9", [{ text: "a" }, { text: "b" }]]]);
+  });
+
+  it("carries each warning's kind, marks a deviation's line, and gives a line one kind only when its flags share it", () => {
+    const out = warningLines(
+      [{ findings: [{ severity: "warning", kind: "bug", text: "a", evidence: "src/api/pay.ts:9" }] }],
+      files,
+      [{ what: "d", rule: { source: "docs/a.md", quote: "q" }, code: { unit: "u", file: "ledger.ts", line: 17, excerpt: "x" } } as never],
+    );
+    expect(out.get("src/api/pay.ts:9")).toEqual([{ text: "a", kind: "bug" }]);
+    expect(out.get("src/billing/ledger.ts:17")).toEqual([{ text: "d", kind: "deviation" }]);
+    expect(lineFlagKind([{ text: "a", kind: "bug" }, { text: "b", kind: "bug" }])).toBe("bug");
+    expect(lineFlagKind([{ text: "a", kind: "bug" }, { text: "b" }])).toBeUndefined();
   });
 });
 

@@ -6,7 +6,7 @@
  * from what it writes rather than taught a link syntax.
  */
 
-import type { FileEntry, Hunk, PrDetail, ReviewUnit } from "../api/types";
+import type { ArchitectureDeviation, FileEntry, FindingKind, Hunk, PrDetail, ReviewUnit } from "../api/types";
 import type { CodeLink } from "../components/Markdown";
 import { shownFindings } from "./diffModel";
 import { unitDisplayNumbers } from "./unitOrder";
@@ -65,17 +65,27 @@ export function evidenceParts(evidence: string): { text: string; ref?: true }[] 
   return parts;
 }
 
+/** What a gutter mark says: a warning of a kind, or an architecture deviation. */
+export type LineFlagKind = FindingKind | "deviation";
+export interface LineFlag {
+  text: string;
+  kind?: LineFlagKind;
+}
+
 /**
  * The diff lines the units' warnings cite, as `path:line` (new side) to the
- * warnings' text, so the diff can mark each one in its gutter. A place the
- * diff does not show (a caller outside the PR) has no line to mark; the
- * unit's findings list still carries it.
+ * warnings, so the diff can mark each one in its gutter. A place the diff
+ * does not show (a caller outside the PR) has no line to mark; the unit's
+ * findings list still carries it. `deviations` (finding kinds with
+ * architecture on) mark the line of their code too.
  */
 export function warningLines(
   units: Pick<ReviewUnit, "findings">[],
   files: Pick<FileEntry, "path">[],
-): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+  deviations: ArchitectureDeviation[] = [],
+): Map<string, LineFlag[]> {
+  const out = new Map<string, LineFlag[]>();
+  const add = (key: string, flag: LineFlag) => out.set(key, [...(out.get(key) ?? []), flag]);
   for (const u of units) {
     for (const f of shownFindings(u.findings)) {
       const places = new Set<string>();
@@ -84,10 +94,20 @@ export function warningLines(
         const t = resolveCodeTarget(part.text, { unitIds: new Set(), files });
         if (t?.kind === "file" && t.line !== undefined) places.add(`${t.path}:${t.line}`);
       }
-      for (const key of places) out.set(key, [...(out.get(key) ?? []), f.text]);
+      for (const key of places) add(key, { text: f.text, ...(f.kind ? { kind: f.kind } : {}) });
     }
   }
+  for (const d of deviations) {
+    const path = resolveDiffPath(d.code.file, files);
+    if (path) add(`${path}:${d.code.line}`, { text: d.what, kind: "deviation" });
+  }
   return out;
+}
+
+/** One kind when every flag on the line shares it; mixed or unkinded, none. */
+export function lineFlagKind(flags: LineFlag[]): LineFlagKind | undefined {
+  const kind = flags[0]?.kind;
+  return kind && flags.every((f) => f.kind === kind) ? kind : undefined;
 }
 
 /** The hunk showing `line` on the new side, if the diff shows it at all. */
