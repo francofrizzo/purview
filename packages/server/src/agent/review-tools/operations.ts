@@ -250,14 +250,14 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
       patch: core.ReviewUnitPatchSchema,
       shape: architectureOn ? core.ShapeSchema : core.ShapeSchema.omit({ architecture: true }),
     };
-    if (context.analysisMode === "initial") add("set_analysis", "Save a complete analysis; core validates coverage, hunk ownership and findings. Evidence max 200 chars; finding text max 300.", tools.analysis,
+    if (context.analysisMode === "initial") add("set_analysis", "Save a complete analysis; core validates coverage, hunk ownership and findings. Finding evidence is a list of places (path, path:line or a glob searched), one per entry; finding text max 300.", tools.analysis,
       args => {
         const result = validated(() => core.setAnalysis(key, args, { checkout }, root));
         const warnings = renameWarnings(result.state.units);
         return { coverage: result.coverage, ...(warnings.length ? { warnings } : {}), remaining: core.remainingWorkFor(key, root) };
       }, false, hideFindingKind);
     else if (context.analysisMode === "incremental") {
-      add("patch_units", "Atomically apply unit patches. Existing units accept partial fields; new units need full shape. changelogEntry records this revision's change. Evidence max 200 chars; finding text max 300.", z.object({
+      add("patch_units", "Atomically apply unit patches. Existing units accept partial fields; new units need full shape. changelogEntry records this revision's change. Finding evidence is a list of places (path, path:line or a glob searched), one per entry; finding text max 300.", z.object({
         units: z.array(z.object({ id: z.string().min(1), patch: tools.patch }).strict()).min(1).max(100),
       }).strict(), args => {
         const result = validated(() => core.setUnits(key, args.units.map(({ id, patch }) => ({ unitId: id, payload: patch })), root));

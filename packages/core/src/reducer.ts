@@ -256,7 +256,7 @@ function shiftCitations(
       const endBy = moveOf(p, Number(b))?.by ?? by;
       return by || endBy ? `${p}:${tilde}${start + by}${dash}${Number(b) + endBy}` : whole;
     });
-  return findings.map((f) => ({ ...f, text: renumber(f.text), evidence: renumber(f.evidence) }));
+  return findings.map((f) => ({ ...f, text: renumber(f.text), evidence: f.evidence.map(renumber) }));
 }
 
 function applyEventInPlace(state: State, event: ReviewerEvent): State {

@@ -131,6 +131,20 @@ export type FindingSeverity = z.infer<typeof FindingSeveritySchema>;
 /** Stored-state limits. The CLI truncates to these instead of rejecting (see truncateFindings). */
 export const FINDING_TEXT_MAX = 300;
 export const FINDING_EVIDENCE_MAX = 200;
+/** At most this many places back one finding. */
+export const FINDING_PLACES_MAX = 10;
+
+/**
+ * One place a finding was verified at: a repo path with an optional line or
+ * range (`src/a.ts`, `src/a.ts:12`, `src/a.ts:12-30`), or a glob for where a
+ * search found nothing (`internal/jobs/*_test.go`; `.` for the whole
+ * checkout). A place, never prose: no spaces, commas or semicolons.
+ */
+export const EvidencePlaceSchema = z
+  .string()
+  .min(1)
+  .max(FINDING_EVIDENCE_MAX)
+  .regex(/^[^\s,;]+$/, "one place per entry: a path, path:line or a glob, with no words around it");
 
 /**
  * What a warning says is wrong (the `findingKinds` experiment; absent on
@@ -150,7 +164,7 @@ export const FindingSchema = z.object({
   kind: FindingKindSchema.optional(),
   text: z.string().min(1).max(FINDING_TEXT_MAX),
   /** concrete location(s) checked, e.g. `internal/api/handler.go:88, internal/vep/client.go:41` */
-  evidence: z.string().min(1).max(FINDING_EVIDENCE_MAX),
+  evidence: z.array(EvidencePlaceSchema).min(1).max(FINDING_PLACES_MAX),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
@@ -1562,7 +1576,7 @@ export type ArchivedHunk = z.infer<typeof ArchivedHunkSchema>;
  * next read instead of only on their next appended event. 9 is skipped: the
  * feat/inline-review-signals branch stamped it on stored PRs.
  */
-export const STATE_SHAPE_VERSION = 10;
+export const STATE_SHAPE_VERSION = 11;
 
 export const StateSchema = z.object({
   /** see STATE_SHAPE_VERSION; absent on every state.json written before it existed */

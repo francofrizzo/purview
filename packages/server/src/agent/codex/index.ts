@@ -27,7 +27,7 @@ export function acceptedCodexVersion(output: string): string | undefined {
   }
   return `${m[1]}.${m[2]}.${m[3]}`;
 }
-const ADDENDUM = "[Purview Codex adaptation]\nKeep evidence excerpts <=200 characters and text fields <=300 characters. For targeted questions use selective reads/search; for full analysis cover all relevant hunks. These limits do not change the task's permissions.";
+const ADDENDUM = "[Purview Codex adaptation]\nKeep each evidence place <=200 characters and text fields <=300 characters. For targeted questions use selective reads/search; for full analysis cover all relevant hunks. These limits do not change the task's permissions.";
 const instructions = (value?: string) => `${value ?? ""}\n\n${ADDENDUM}`;
 const fingerprint = (value?: string) => createHash("sha256").update(instructions(value)).digest("hex");
 const executable = () => process.env.PURVIEW_CODEX_BIN || "codex";

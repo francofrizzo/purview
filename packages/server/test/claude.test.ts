@@ -1126,7 +1126,7 @@ describe("POST /repo-path", () => {
     // carries the findings schema (not only the skill it points at).
     expect(claude.promptOf(0)).toContain("VERIFICATION PASS: RUN IT");
     expect(claude.promptOf(0)).toContain('"severity": "warning"');
-    expect(claude.promptOf(0)).toContain("`evidence` is REQUIRED and non-empty");
+    expect(claude.promptOf(0)).toContain("`evidence` is REQUIRED: a list of 1 to 10 places");
     expect(claude.promptOf(0)).not.toContain("VERIFICATION PASS: SKIPPED");
   });
 

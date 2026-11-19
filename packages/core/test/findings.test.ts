@@ -22,12 +22,12 @@ const ts = "2026-01-01T00:00:00.000Z";
 const warning = {
   severity: "warning" as const,
   text: "handleRefund ignores the new ErrRateLimited and falls through to success.",
-  evidence: "internal/billing/refund.go:212",
+  evidence: ["internal/billing/refund.go:212"],
 };
 const note = {
   severity: "note" as const,
   text: "All 3 callers map both error paths to 403.",
-  evidence: "internal/api/handler.go:88, internal/vep/client.go:41",
+  evidence: ["internal/api/handler.go:88", "internal/vep/client.go:41"],
 };
 
 function unit(over: Partial<ReviewUnit> = {}): ReviewUnit {
@@ -52,7 +52,7 @@ describe("Finding schema", () => {
   });
 
   it("rejects empty evidence", () => {
-    expect(FindingSchema.safeParse({ ...note, evidence: "" }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...note, evidence: [] }).success).toBe(false);
     // ...and a missing one, which is the same mistake spelled differently.
     expect(FindingSchema.safeParse({ severity: "note", text: "x" }).success).toBe(false);
   });
@@ -60,7 +60,13 @@ describe("Finding schema", () => {
   it("rejects empty text, over-long text/evidence, and unknown severities", () => {
     expect(FindingSchema.safeParse({ ...note, text: "" }).success).toBe(false);
     expect(FindingSchema.safeParse({ ...note, text: "x".repeat(301) }).success).toBe(false);
-    expect(FindingSchema.safeParse({ ...note, evidence: "e".repeat(201) }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...note, evidence: ["e".repeat(201)] }).success).toBe(false);
+    // Places, never prose, and a bounded list of them.
+    expect(FindingSchema.safeParse({ ...note, evidence: [] }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...note, evidence: ["grep over *.go: no hits"] }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...note, evidence: ["src/a.ts:1, src/b.ts:2"] }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...note, evidence: Array.from({ length: 11 }, (_, i) => `a${i}.ts`) }).success).toBe(false);
+    expect(FindingSchema.safeParse({ ...note, evidence: ["src/a.ts:12-30", "jobs/*_test.go", "."] }).success).toBe(true);
     expect(FindingSchema.safeParse({ ...note, severity: "error" }).success).toBe(false);
     expect(FindingSchema.safeParse({ ...note, text: "x".repeat(300) }).success).toBe(true);
   });
@@ -284,7 +290,7 @@ describe("findings through the CLI-facing service", () => {
   });
 
   it("set-analysis rejects a finding with empty evidence", () => {
-    expect(() => setAnalysis(key, payload([{ ...note, evidence: "" }]), {}, tmp)).toThrow();
+    expect(() => setAnalysis(key, payload([{ ...note, evidence: [] }]), {}, tmp)).toThrow();
   });
 
   it("set-unit patches findings onto an existing unit without touching anything else", () => {
@@ -320,7 +326,7 @@ describe("truncateFindings", () => {
         {
           ...unit({ id: "u1" }),
           findings: [
-            { ...warning, text: long(80), evidence: long(40) },
+            { ...warning, text: long(80) },
             note,
             { ...note, text: long(80) },
           ],
@@ -329,7 +335,7 @@ describe("truncateFindings", () => {
     };
     const { payload: out, warnings } = truncateFindings(payload);
     expect(warnings).toEqual([
-      expect.stringMatching(/^warning: unit u1 finding 1 truncated \(text \d+->300, evidence \d+->200 chars\)$/),
+      expect.stringMatching(/^warning: unit u1 finding 1 truncated \(text \d+->300 chars\)$/),
       expect.stringMatching(/^warning: unit u1 finding 3 truncated \(text \d+->300 chars\)$/),
     ]);
     const units = (out as { units: ReviewUnit[] }).units;
@@ -340,8 +346,8 @@ describe("truncateFindings", () => {
   });
 
   it("handles a set-unit patch, naming the unit from the fallback id", () => {
-    const { payload, warnings } = truncateFindings({ findings: [{ ...note, evidence: long(40) }] }, "u7");
+    const { payload, warnings } = truncateFindings({ findings: [{ ...note, text: long(80) }] }, "u7");
     expect(warnings).toEqual([expect.stringContaining("unit u7 finding 1")]);
-    expect((payload as { findings: { evidence: string }[] }).findings[0].evidence.length).toBeLessThanOrEqual(200);
+    expect((payload as { findings: { text: string }[] }).findings[0].text.length).toBeLessThanOrEqual(300);
   });
 });

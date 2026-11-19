@@ -810,12 +810,12 @@ const units: ReviewUnit[] = [
         severity: "warning",
         kind: "bug",
         text: "refundCharge() still keys off the raw orderId, so a replayed refund after a partial capture will not find the ledger row written by charge().",
-        evidence: "src/payments/refund.ts:64, src/billing/ledger.ts:17, src/payments/capture.ts:30; no refund*_test.ts covers a replay",
+        evidence: ["src/payments/refund.ts:64", "src/billing/ledger.ts:17", "src/payments/capture.ts:30"],
       },
       {
         severity: "note",
         text: "All 3 callers of charge() propagate ChargeReplayed as a success; none treat it as an error.",
-        evidence: "src/api/pay.ts:88, src/jobs/retryQueue.ts:41, test/payments/charge.test.ts:120",
+        evidence: ["src/api/pay.ts:88", "src/jobs/retryQueue.ts:41", "test/payments/charge.test.ts:120"],
       },
     ],
     changelog: [
@@ -875,17 +875,17 @@ const units: ReviewUnit[] = [
       {
         severity: "note",
         text: "isTransient() is only reachable from the retry wrapper; no other call site classifies gateway errors.",
-        evidence: "src/payments/retry.ts:22",
+        evidence: ["src/payments/retry.ts:22"],
       },
       {
         severity: "note",
         text: "MAX_ATTEMPTS is read once at module load and is not overridden anywhere in the repo.",
-        evidence: "src/payments/retry.ts:9",
+        evidence: ["src/payments/retry.ts:9"],
       },
       {
         severity: "note",
         text: "The old chargeWithRetry() helper has no remaining references outside its own test file.",
-        evidence: "src/payments/legacy.ts:14, test/payments/legacy.test.ts:3",
+        evidence: ["src/payments/legacy.ts:14", "test/payments/legacy.test.ts:3"],
       },
     ],
     hunks: [
@@ -925,7 +925,7 @@ const units: ReviewUnit[] = [
       {
         severity: "note",
         text: "verdictFor() calls two rows with different ids an amount-mismatch even when the amounts agree; the name promises more than the check.",
-        evidence: "src/billing/reconcile.ts:27",
+        evidence: ["src/billing/reconcile.ts:27"],
       },
     ],
     hunks: [

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrDetail } from "../api/types";
-import { codeLinker, evidenceParts, hunkAtLine, nearestHunk, resolveCodeTarget, resolveDiffPath, lineFlagKind, warningLines } from "./codeLinks";
+import { codeLinker, hunkAtLine, nearestHunk, resolveCodeTarget, resolveDiffPath, lineFlagKind, warningLines } from "./codeLinks";
 
 const files = [
   { path: "pkg/openairesponses/rollout.go" },
@@ -77,29 +77,12 @@ describe("nearestHunk", () => {
   });
 });
 
-describe("evidenceParts", () => {
-  const join = (parts: { text: string }[]) => parts.map((p) => p.text).join("");
-  const refs = (evidence: string) => evidenceParts(evidence).filter((p) => p.ref).map((p) => p.text);
-
-  it("cuts a comma list into its places, keeping the separators as text", () => {
-    const e = "src/payments/refund.ts:64, src/payments/ledger.ts:31";
-    expect(refs(e)).toEqual(["src/payments/refund.ts:64", "src/payments/ledger.ts:31"]);
-    expect(join(evidenceParts(e))).toBe(e);
-  });
-
-  it("leaves a trailing period and surrounding prose as text", () => {
-    const e = "callers in api/pay.ts:88 (and jobs/retry.ts:~41-50).";
-    expect(refs(e)).toEqual(["callers", "in", "api/pay.ts:88", "and", "jobs/retry.ts:~41-50"]);
-    expect(join(evidenceParts(e))).toBe(e);
-  });
-});
-
 describe("warningLines", () => {
   const files = [{ path: "src/billing/ledger.ts" }, { path: "src/api/pay.ts" }];
 
   it("maps each diff line a warning cites to its text, and leaves out places outside the diff", () => {
     const out = warningLines(
-      [{ findings: [{ severity: "warning", text: "w", evidence: "src/payments/refund.ts:64, ledger.ts:17" }] }],
+      [{ findings: [{ severity: "warning", text: "w", evidence: ["src/payments/refund.ts:64", "ledger.ts:17"] }] }],
       files,
     );
     expect([...out]).toEqual([["src/billing/ledger.ts:17", [{ text: "w" }]]]);
@@ -108,11 +91,11 @@ describe("warningLines", () => {
   it("gathers two warnings on one line, and ignores notes and places without a line", () => {
     const out = warningLines(
       [
-        { findings: [{ severity: "warning", text: "a", evidence: "src/api/pay.ts:9" }] },
+        { findings: [{ severity: "warning", text: "a", evidence: ["src/api/pay.ts:9"] }] },
         {
           findings: [
-            { severity: "warning", text: "b", evidence: "src/api/pay.ts:9, src/api/pay.ts" },
-            { severity: "note", text: "n", evidence: "src/api/pay.ts:12" },
+            { severity: "warning", text: "b", evidence: ["src/api/pay.ts:9", "src/api/pay.ts"] },
+            { severity: "note", text: "n", evidence: ["src/api/pay.ts:12"] },
           ],
         },
       ],
@@ -123,7 +106,7 @@ describe("warningLines", () => {
 
   it("carries each warning's kind, marks a deviation's line, and gives a line one kind only when its flags share it", () => {
     const out = warningLines(
-      [{ findings: [{ severity: "warning", kind: "bug", text: "a", evidence: "src/api/pay.ts:9" }] }],
+      [{ findings: [{ severity: "warning", kind: "bug", text: "a", evidence: ["src/api/pay.ts:9"] }] }],
       files,
       [{ what: "d", rule: { source: "docs/a.md", quote: "q" }, code: { unit: "u", file: "ledger.ts", line: 17, excerpt: "x" } } as never],
     );

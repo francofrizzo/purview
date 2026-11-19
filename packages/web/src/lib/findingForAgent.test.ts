@@ -4,7 +4,7 @@ import { findingForAgent } from "./findingForAgent";
 describe("findingForAgent", () => {
   it("gives the finding, where it was read, its change and the ask", () => {
     const text = findingForAgent(
-      { severity: "warning", text: "`handleRefund` ignores `ErrRateLimited`", evidence: "internal/billing/refund.go:212" },
+      { severity: "warning", text: "`handleRefund` ignores `ErrRateLimited`", evidence: ["internal/billing/refund.go:212"] },
       "Refunds retry on rate limits",
     );
     expect(text).toBe(

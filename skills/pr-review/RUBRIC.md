@@ -198,9 +198,9 @@ all the others. These are hard rules, not preferences.
 
 - **Verified.** You read the code, in the local checkout, and the finding states what you
   found there. Not what the diff implies, not what is usually true of code like this.
-- **Sourced.** `evidence` names the concrete location(s) you actually read —
-  `internal/api/handler.go:88, internal/vep/client.go:41`. Non-empty is enforced by the
-  schema; *accurate* is on you.
+- **Sourced.** `evidence` lists the concrete places you actually read, one per entry —
+  `["internal/api/handler.go:88", "internal/vep/client.go:41"]`. A list of places is
+  enforced by the schema; *accurate* is on you.
 - **Material.** It would change what the reviewer writes in their review. If knowing it
   changes nothing they would say or do, it is not a finding.
 

@@ -2,7 +2,7 @@ import { useContext, useState, type ReactNode } from "react";
 import type { ArchitectureDeviation, Finding } from "../api/types";
 import { deviationForAgent } from "../lib/architectureForAgent";
 import { useExperiment } from "../lib/experiments";
-import { evidenceParts, type LineFlagKind } from "../lib/codeLinks";
+import type { LineFlagKind } from "../lib/codeLinks";
 import { shownFindings } from "../lib/diffModel";
 import { findingForAgent } from "../lib/findingForAgent";
 import { CopyLink } from "./CopyForAgent";
@@ -51,7 +51,7 @@ export function FindingList({
         const look = kinds && f.kind ? FLAG_LOOK[f.kind] : null;
         const Icon = look?.Icon ?? IconWarning;
         return (
-          <li key={`${i}-${f.evidence}`} className="group/finding flex items-start gap-1.5 text-2xs leading-4" data-testid="unit-finding" data-kind={look ? f.kind : undefined}>
+          <li key={`${i}-${f.evidence.join()}`} className="group/finding flex items-start gap-1.5 text-2xs leading-4" data-testid="unit-finding" data-kind={look ? f.kind : undefined}>
             <span className="flex-none pt-[3px]" style={{ color: "var(--warn)" }} data-tip={look?.label ?? "warning"} aria-label={look?.label ?? "warning"}>
               <Icon width={10} height={10} />
             </span>
@@ -64,7 +64,7 @@ export function FindingList({
               <span style={{ color: "var(--fg-muted)" }}>
                 <InlineMarkdown text={f.text} />
               </span>
-              <Evidence text={f.evidence} />
+              <Evidence places={f.evidence} />
             </span>
             <CopyLink
               text={() => findingForAgent(f, unitTitle, look?.label)}
@@ -127,29 +127,29 @@ export function FindingList({
 const PLACES_SHOWN = 2;
 
 /**
- * Where the finding was verified, as places only: the analysis's own words
- * around them and globs ("no *_test.go in jobs") are left out. Each place
- * the diff shows opens there (the same linker the chat and the brief use); a
- * place outside the diff, usually a caller the PR did not touch, stays text.
- * Past two, the rest wait behind "+N places".
+ * Where the finding was verified: the places it read. Each place the diff
+ * shows opens there (the same linker the chat and the brief use); a place
+ * outside the diff, usually a caller the PR did not touch, stays text, and a
+ * glob is where a search found nothing. Past two, the rest wait behind
+ * "+N places". The whole checkout (`.`) is no place to show.
  */
-function Evidence({ text }: { text: string }) {
+function Evidence({ places: all }: { places: string[] }) {
   const linkFor = useContext(CodeLinkContext);
-  const [all, setAll] = useState(false);
-  const places = evidencePlaces(text);
+  const [open, setOpen] = useState(false);
+  const places = all.filter((p) => p !== ".");
   if (!places.length) return null;
-  const shown = all ? places : places.slice(0, PLACES_SHOWN);
+  const shown = open ? places : places.slice(0, PLACES_SHOWN);
   const more = places.length - shown.length;
   return (
     // Its own line under the finding, each place kept whole where it fits; a
     // name longer than the column breaks rather than running out of it.
     <span className="mt-0.5 flex flex-wrap gap-x-2 font-mono [overflow-wrap:anywhere]" style={{ color: "var(--fg-faint)" }} data-testid="finding-evidence">
       {shown.map((ref) => {
-        const link = linkFor?.(ref);
+        const link = ref.includes("*") ? null : linkFor?.(ref);
         if (!link) {
           return (
-            <span key={ref} className="max-w-full" data-tip={ref} data-place>
-              {shortPlace(ref)}
+            <span key={ref} className="max-w-full" data-tip={ref.includes("*") ? `Searched ${ref}` : ref} data-place>
+              {ref.includes("*") ? ref : shortPlace(ref)}
             </span>
           );
         }
@@ -174,23 +174,13 @@ function Evidence({ text }: { text: string }) {
           className="font-sans transition-colors hover:text-[var(--fg-muted)]"
           data-testid="finding-evidence-more"
           data-tip={places.slice(PLACES_SHOWN).join("\n")}
-          onClick={() => setAll(true)}
+          onClick={() => setOpen(true)}
         >
           <UiText>{`+${more} ${more === 1 ? "place" : "places"}`}</UiText>
         </button>
       ) : null}
     </span>
   );
-}
-
-/** The evidence's places, in order, once each: paths and file names, with or without a line. */
-export function evidencePlaces(evidence: string): string[] {
-  const out: string[] = [];
-  for (const part of evidenceParts(evidence)) {
-    if (!part.ref || part.text.includes("*") || !/[/.]/.test(part.text)) continue;
-    if (!out.includes(part.text)) out.push(part.text);
-  }
-  return out;
 }
 
 /** "internal/x/engine.go:837–848" as "engine.go 837–848": the file and where; the folders are on hover. */

@@ -57,7 +57,7 @@ const r1: ReviewerEvent[] = [
         attentionWhy: "w",
         hunks: [{ id: "h2", heart: [{ why: "the rule", lines: [21, 23] }], risks: [{ flag: "money", why: "m", lines: [22, 22] }] }],
         findings: [
-          { severity: "warning", text: "Line a.ts:22 rounds down.", evidence: "src/a.ts:21-23, src/a.ts:90, other.ts:22" },
+          { severity: "warning", text: "Line a.ts:22 rounds down.", evidence: ["src/a.ts:21-23", "src/a.ts:90", "other.ts:22"] },
         ],
         order: 1,
       },
@@ -95,14 +95,14 @@ describe("a hunk that moved without changing", () => {
     expect(h.risks).toEqual([{ flag: "money", why: "m", lines: [27, 27] }]);
     const [f] = state.units[0].findings!;
     // Inside the hunk: renumbered; outside it, or in another file: as written.
-    expect(f.evidence).toBe("src/a.ts:26-28, src/a.ts:90, other.ts:22");
+    expect(f.evidence).toEqual(["src/a.ts:26-28", "src/a.ts:90", "other.ts:22"]);
     expect(f.text).toBe("Line a.ts:27 rounds down.");
   });
 
   it("leaves everything as written when it stayed put", () => {
     const state = fold([...r1, r2()]);
     expect(state.units[0].hunks[0].heart).toEqual([{ why: "the rule", lines: [21, 23] }]);
-    expect(state.units[0].findings![0].evidence).toBe("src/a.ts:21-23, src/a.ts:90, other.ts:22");
+    expect(state.units[0].findings![0].evidence).toEqual(["src/a.ts:21-23", "src/a.ts:90", "other.ts:22"]);
   });
 });
 

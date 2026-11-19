@@ -224,7 +224,7 @@ function unit(id: string, hunks: string[], order: number) {
     riskFlags: [],
     hunks,
     order,
-    findings: [{ severity: "note" as const, text: `${id} finding`, evidence: "a.ts:1" }],
+    findings: [{ severity: "note" as const, text: `${id} finding`, evidence: ["a.ts:1"] }],
   };
 }
 

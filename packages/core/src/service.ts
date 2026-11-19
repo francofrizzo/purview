@@ -65,7 +65,6 @@ import {
   ShapeSchema,
   CHANGELOG_TEXT_MAX,
   REVISION_SUMMARY_MAX,
-  FINDING_EVIDENCE_MAX,
   FINDING_TEXT_MAX,
   hunkListIssues,
 } from "./schemas.js";
@@ -794,10 +793,9 @@ export function truncateFindings(
       const finding = f as Record<string, unknown>;
       const cut: string[] = [];
       const next = { ...finding };
-      for (const [field, max] of [
-        ["text", FINDING_TEXT_MAX],
-        ["evidence", FINDING_EVIDENCE_MAX],
-      ] as const) {
+      // A place is never cut: half a path cites nothing. The schema rejects
+      // an over-long one.
+      for (const [field, max] of [["text", FINDING_TEXT_MAX]] as const) {
         const v = finding[field];
         if (typeof v === "string" && v.length > max) {
           next[field] = truncateAtWord(v, max);

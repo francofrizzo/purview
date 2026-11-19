@@ -77,7 +77,7 @@ describe("with the experiment on", () => {
       summary: "Change foo",
       units: [{
         id: "foo", title: "Change foo", summary: "The value changes", kind: "core-logic", attention: "must-read", attentionWhy: "w", order: 0, hunks: hunkIds,
-        findings: [{ severity: "warning", kind: "bug", text: "The caller ignores the new error", evidence: "src/foo.ts:2" }],
+        findings: [{ severity: "warning", kind: "bug", text: "The caller ignores the new error", evidence: ["src/foo.ts:2"] }],
       }],
       unassigned: [],
     });

@@ -109,7 +109,8 @@ export interface Finding {
   severity: FindingSeverity;
   kind?: FindingKind;
   text: string;
-  evidence: string;
+  /** the places read: `path`, `path:line`, `path:a-b`, or a glob searched (`.` the whole checkout) */
+  evidence: string[];
 }
 
 /** One line about what a revision changed in a unit (see `ReviewUnit.changelog`). */

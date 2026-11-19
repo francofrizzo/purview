@@ -273,7 +273,7 @@ function otherUnits(state: Pick<State, "units">, changes: ChangedUnit[], revisio
       ...(u.attentionWhy ? [`    attentionWhy: ${u.attentionWhy}`] : []),
       ...(u.findings ?? [])
         .filter((f) => f.severity === "warning")
-        .map((f) => `    ! ${f.text}  [${f.evidence}]`),
+        .map((f) => `    ! ${f.text}  [${f.evidence.join(", ")}]`),
     ]),
   ];
 }

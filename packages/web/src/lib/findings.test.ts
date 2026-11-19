@@ -3,8 +3,8 @@ import { shownFindings } from "./diffModel";
 import { mockDetail } from "../mocks/fixture";
 import type { Finding } from "../api/types";
 
-const warning: Finding = { severity: "warning", text: "w", evidence: "a.ts:1" };
-const note: Finding = { severity: "note", text: "n", evidence: "b.ts:2" };
+const warning: Finding = { severity: "warning", text: "w", evidence: ["a.ts:1"] };
+const note: Finding = { severity: "note", text: "n", evidence: ["b.ts:2"] };
 
 describe("shownFindings", () => {
   it("shows the warnings and hides an older analysis's notes", () => {
@@ -28,8 +28,8 @@ describe("mock fixture", () => {
       const findings = unit.findings ?? [];
       expect(findings.length).toBeLessThanOrEqual(5);
       for (const f of findings) {
-        expect(f.evidence.trim()).not.toBe("");
-        expect(f.evidence.length).toBeLessThanOrEqual(200);
+        expect(f.evidence.length).toBeGreaterThan(0);
+        for (const place of f.evidence) expect(place).toMatch(/^[^\s,;]{1,200}$/);
         expect(f.text.length).toBeGreaterThan(0);
         expect(f.text.length).toBeLessThanOrEqual(300);
       }

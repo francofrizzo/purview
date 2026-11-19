@@ -8,7 +8,7 @@ export function findingForAgent(f: Finding, unitTitle: string, kind?: string): s
   return [
     "A possible problem a review of this PR found by reading the code. Check it: fix it if it holds, or explain why it does not.",
     `### ${kind ? `${kind}: ` : ""}${f.text}`,
-    `Where: ${f.evidence}`,
+    `Where: ${f.evidence.join(", ")}`,
     `In the change: ${unitTitle}`,
   ].join("\n\n") + "\n";
 }

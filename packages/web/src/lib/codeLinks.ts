@@ -45,26 +45,6 @@ export function resolveCodeTarget(
   return m[2] ? { kind: "file", path, line: Number(m[2]) } : { kind: "file", path };
 }
 
-/**
- * A finding's `evidence` ("src/a.ts:64, src/b.ts:31") cut into the places it
- * names and the text between them, so each place can be linked on its own.
- * `ref` pieces are candidates only: whether one opens anything is the
- * linker's call. A trailing `.` or `:` stays text.
- */
-export function evidenceParts(evidence: string): { text: string; ref?: true }[] {
-  const parts: { text: string; ref?: true }[] = [];
-  let at = 0;
-  for (const m of evidence.matchAll(/[^\s,;()`'"]+/g)) {
-    const token = m[0].replace(/[.:]+$/, "");
-    if (!token) continue;
-    if (m.index > at) parts.push({ text: evidence.slice(at, m.index) });
-    parts.push({ text: token, ref: true });
-    at = m.index + token.length;
-  }
-  if (at < evidence.length) parts.push({ text: evidence.slice(at) });
-  return parts;
-}
-
 /** What a gutter mark says: a warning of a kind, or an architecture deviation. */
 export type LineFlagKind = FindingKind | "deviation";
 export interface LineFlag {
@@ -89,9 +69,8 @@ export function warningLines(
   for (const u of units) {
     for (const f of shownFindings(u.findings)) {
       const places = new Set<string>();
-      for (const part of evidenceParts(f.evidence)) {
-        if (!part.ref) continue;
-        const t = resolveCodeTarget(part.text, { unitIds: new Set(), files });
+      for (const place of f.evidence) {
+        const t = resolveCodeTarget(place, { unitIds: new Set(), files });
         if (t?.kind === "file" && t.line !== undefined) places.add(`${t.path}:${t.line}`);
       }
       for (const key of places) add(key, { text: f.text, ...(f.kind ? { kind: f.kind } : {}) });

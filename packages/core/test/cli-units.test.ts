@@ -123,7 +123,7 @@ function seed() {
   appendEvent(key, {
     type: "unit-updated",
     unitId: "alpha",
-    patch: unit("alpha", [a1.id, a2.id], { findings: [{ severity: "note", text: "ok", evidence: "a.ts:1" }] }),
+    patch: unit("alpha", [a1.id, a2.id], { findings: [{ severity: "note", text: "ok", evidence: ["a.ts:1"] }] }),
   });
   appendEvent(key, { type: "unit-updated", unitId: "beta", patch: unit("beta", [b1.id], { order: 1 }) });
   return { a1, a2, b1, c1, files };

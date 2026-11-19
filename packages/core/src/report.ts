@@ -81,7 +81,7 @@ export function formatReport(
       // pass already verified (and what migration invalidated) without
       // re-reading state.json.
       for (const f of state.units.find((u) => u.id === p.unitId)?.findings ?? []) {
-        out.push(`      ${f.severity === "warning" ? "!" : "-"} ${f.text}  [${f.evidence}]`);
+        out.push(`      ${f.severity === "warning" ? "!" : "-"} ${f.text}  [${f.evidence.join(", ")}]`);
       }
     }
   }

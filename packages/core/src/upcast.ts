@@ -275,10 +275,44 @@ const roleStep: Step = {
   patch: (raw) => mapEntries(mapEntries(raw, "hunks"), "addHunks"),
 };
 
+/* ------------------------------------------------------------- step 4 */
+
+/**
+ * A finding's `evidence` written as one string ("src/a.ts:12, src/b.ts:4;
+ * grep over *.go: no hits") as its list of places: every token that names a
+ * path, a file or a glob, in order, once each. One that names none (a
+ * search over "the checkout") cites the whole checkout, `.`.
+ */
+function evidenceToPlaces(evidence: string): string[] {
+  const places: string[] = [];
+  for (const m of evidence.matchAll(/[^\s,;()`'"]+/g)) {
+    const token = m[0].replace(/[.:]+$/, "");
+    if (!/[/.*]/.test(token) || places.includes(token)) continue;
+    places.push(token);
+  }
+  return places.length ? places.slice(0, 10) : ["."];
+}
+
+/** `raw.findings` with string evidence as places; the same object when none was a string. */
+function findingsToPlaces(raw: Raw): Raw {
+  const list = raw.findings;
+  if (!Array.isArray(list) || !list.some((f) => isObject(f) && isString(f.evidence))) return raw;
+  return {
+    ...raw,
+    findings: list.map((f) => (isObject(f) && isString(f.evidence) ? { ...f, evidence: evidenceToPlaces(f.evidence) } : f)),
+  };
+}
+
+const evidencePlacesStep: Step = {
+  bridges: "finding evidence as one string -> a list of places (findings written up to 2026.11.19.1)",
+  unit: findingsToPlaces,
+  patch: findingsToPlaces,
+};
+
 /* ------------------------------------------------------------- the order */
 
 /** Every step, oldest shape first. Append; never reorder or edit a shipped one. */
-const STEPS: readonly Step[] = [foldStep, hunkEntriesStep, roleStep];
+const STEPS: readonly Step[] = [foldStep, hunkEntriesStep, roleStep, evidencePlacesStep];
 
 function upcastUnit(raw: unknown): unknown {
   if (!isObject(raw)) return raw;

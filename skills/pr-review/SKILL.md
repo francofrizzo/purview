@@ -518,19 +518,22 @@ Then record one of two outcomes on that unit:
   goes in `attentionWhy`.
 - **something is off → a `warning` finding.** State what you found and where: "`handleRefund`
   ignores the new `ErrRateLimited` and falls through to the success branch" with
-  `evidence: "internal/billing/refund.go:212"`. A warning never changes `attention`
+  `evidence: ["internal/billing/refund.go:212"]`. A warning never changes `attention`
   downward, and may justify raising it.
 
-A finding is `{"severity": "warning", "text": "...", "evidence": "..."}`; at most
-5 per unit; `evidence` is required, non-empty, and is the concrete location(s) you read,
-e.g. `internal/api/handler.go:88, internal/vep/client.go:41`. A `path:line` is always the
+A finding is `{"severity": "warning", "text": "...", "evidence": ["..."]}`; at most
+5 per unit. `evidence` is a list of 1 to 10 places you read, one per entry and nothing
+else: `path`, `path:line` or `path:start-end`, e.g. `["internal/api/handler.go:88",
+"internal/vep/client.go:41"]`. Where a search found nothing, the entry is the glob you
+searched (`internal/jobs/*_test.go`, or `.` for the whole checkout) and `text` says what was
+missing. Never words in an entry: what you found goes in `text`. A `path:line` is always the
 **source file's** line — the new-side number from the `show` gutter, or the line in the
 checkout file — never a line in a `scratch/` file. Units where you verified nothing carry no
 `findings` key.
 
-Limits: `text` 300 chars, `evidence` 200. The CLI truncates anything longer at a word
-boundary and prints one warning line per truncated finding; it never rejects the payload
-for length, so don't spend turns trimming.
+Limits: `text` 300 chars, each place 200. The CLI truncates a longer `text` at a word
+boundary and prints one warning line per truncated finding, so don't spend turns trimming;
+a place is never cut, and one that is not a place is rejected.
 
 Read **"Findings discipline" in RUBRIC.md before writing a single finding.** It is the
 guardrail against the failure mode this step invites: turning a verification pass into

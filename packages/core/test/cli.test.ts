@@ -645,7 +645,7 @@ describe("cli finding length", () => {
       summary: "s",
       units: [
         unitJson("core", [hunk.id], {
-          findings: [{ severity: "note", text: longText, evidence: "src/a.ts:1" }],
+          findings: [{ severity: "note", text: longText, evidence: ["src/a.ts:1"] }],
         }),
       ],
     });
@@ -661,11 +661,11 @@ describe("cli finding length", () => {
   it("set-unit truncates too", () => {
     seed();
     const file = writeJson("long-unit.json", {
-      findings: [{ severity: "warning", text: "t", evidence: longText }],
+      findings: [{ severity: "warning", text: longText, evidence: ["src/a.ts:1"] }],
     });
     const res = run(["set-unit", keyToString(key), "--id", "core", "--file", file]);
     expect(res.status).toBe(0);
-    expect(res.stdout).toContain("warning: unit core finding 1 truncated (evidence");
+    expect(res.stdout).toContain("warning: unit core finding 1 truncated (text");
   });
 });
 

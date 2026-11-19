@@ -228,6 +228,40 @@ describe("upcastUnitPatch with the existing unit", () => {
   });
 });
 
+describe("step 4: finding evidence as one string", () => {
+  // A unit-updated event from 2026.11.19 (abridged): evidence was one string,
+  // places and the analysis's words mixed.
+  const event = {
+    type: "unit-updated",
+    ts: "2026-11-19T15:02:11.000Z",
+    unitId: "jobs",
+    patch: {
+      findings: [
+        { severity: "warning", text: "The dedupe has no test.", evidence: "internal/jobs/password_expiry_job.go:32; no password_expiry*_test.go in jobs" },
+        { severity: "warning", text: "Nothing reads the old flag.", evidence: "grep over the checkout (docs excluded): 0 matches" },
+        { severity: "warning", text: "Two callers keep the old key.", evidence: "src/a.ts:12-30, src/b.ts:4, src/a.ts:12-30." },
+      ],
+    },
+  };
+
+  it("becomes its places, in order and once each, globs kept; with none, the whole checkout", () => {
+    const out = upcastEvent(event) as { patch: { findings: { evidence: string[] }[] } };
+    expect(out.patch.findings.map((f) => f.evidence)).toEqual([
+      ["internal/jobs/password_expiry_job.go:32", "password_expiry*_test.go"],
+      ["."],
+      ["src/a.ts:12-30", "src/b.ts:4"],
+    ]);
+    expect(EventSchema.safeParse(out).success).toBe(true);
+  });
+
+  it("reaches analysis payloads too, and leaves a list as it is", () => {
+    const payload = { units: [{ id: "u", findings: [{ severity: "warning", text: "t", evidence: "src/a.ts:1" }] }] };
+    expect((upcastAnalysisPayload(payload) as { units: { findings: { evidence: string[] }[] }[] }).units[0].findings[0].evidence).toEqual(["src/a.ts:1"]);
+    const current = { findings: [{ severity: "warning", text: "t", evidence: ["src/a.ts:1"] }] };
+    expect(upcastUnitPatch(current)).toBe(current);
+  });
+});
+
 describe("idempotence", () => {
   const current = [
     {
