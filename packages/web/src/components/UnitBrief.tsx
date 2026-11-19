@@ -300,18 +300,9 @@ export function UnitBrief({
 
       {/* The last row: the unit's history on the left, the unit's two
           actions always at the bottom right. History is one control: it
-          opens what each revision changed here (above it, so the row stays
-          last), each a toggle for the diff's highlight; while a highlight is
-          on, it names it, with its way out. */}
-      {historyOpen && revisionCount ? (
-        <UnitChangelog
-          listOnly
-          className="-mt-1"
-          changelog={unit.changelog}
-          activeRevisions={changelog?.activeRevisions}
-          onSelectRevision={changelog?.onSelectRevision}
-        />
-      ) : null}
+          opens what each revision changed here below it, each a toggle for
+          the diff's highlight; while a highlight is on, it names it, with its
+          way out. */}
       {revisionCount || highlight || (!generated && (onCite || onMove)) ? (
         // A little closer than the brief's sections: it reads with the counts.
         <div className="-mt-1 flex items-center gap-1">
@@ -408,6 +399,15 @@ export function UnitBrief({
             </span>
           ) : null}
         </div>
+      ) : null}
+      {historyOpen && revisionCount ? (
+        <UnitChangelog
+          listOnly
+          className="-mt-2"
+          changelog={unit.changelog}
+          activeRevisions={changelog?.activeRevisions}
+          onSelectRevision={changelog?.onSelectRevision}
+        />
       ) : null}
     </div>
   );

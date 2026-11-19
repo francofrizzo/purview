@@ -357,7 +357,7 @@ function Gutter({
     >
       {warning ? (
         <span
-          className="absolute left-[4px] top-[3px] inline-flex"
+          className="absolute left-[3px] top-[2px] inline-flex"
           style={{ color: "var(--warn)" }}
           data-tip={warning}
           aria-label={`Warning: ${warning}`}
@@ -366,7 +366,7 @@ function Gutter({
         >
           {(() => {
             const Icon = warningKind ? FLAG_LOOK[warningKind].Icon : IconWarning;
-            return <Icon width={11} height={11} />;
+            return <Icon width={13} height={13} />;
           })()}
         </span>
       ) : null}
