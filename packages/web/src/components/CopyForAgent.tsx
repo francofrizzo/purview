@@ -111,7 +111,8 @@ export function CopyForAgentButton({
     <button
       type="button"
       className={`btn ${className ?? ""}`}
-      data-tip={tip}
+      data-tip={copied ? "Copied" : tip}
+      aria-label={copied ? "Copied" : undefined}
       data-testid={testId}
       data-copied={copied ? "1" : undefined}
       disabled={disabled}
@@ -121,14 +122,16 @@ export function CopyForAgentButton({
         void copy(text());
       }}
     >
-      {copied ? (
-        <>
-          <IconCheck width={11} height={11} />
-          <UiText>copied</UiText>
-        </>
-      ) : (
-        <UiText>{label ?? "copy for agent"}</UiText>
-      )}
+      {/* Copied, a check takes the label's place, which keeps its room: the
+          row around the button never moves. */}
+      <span className="relative inline-flex items-center justify-center">
+        <UiText className={copied ? "invisible" : undefined}>{label ?? "copy for agent"}</UiText>
+        {copied ? (
+          <span className="absolute inset-0 flex items-center justify-center">
+            <IconCheck width={12} height={12} />
+          </span>
+        ) : null}
+      </span>
     </button>
   );
 
@@ -412,7 +415,7 @@ export function CopyLink({
         }}
       >
         {copied ? <IconCheck width={12} height={12} /> : <IconBot width={12} height={12} />}
-        {copied || label ? <UiText>{copied ? "Copied" : label}</UiText> : null}
+        {label ? <UiText>{label}</UiText> : null}
       </button>
       {fallback !== null ? <CopyFallback text={fallback} onClose={dismissFallback} /> : null}
     </>
