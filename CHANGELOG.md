@@ -9,6 +9,7 @@ app, not for git: say what changed in the review, not which file moved.
 
 - **Places under a finding.** Each warning lists the files and lines it cites, two at a time; click "+N places" for the rest.
 - **Fix:** a long file name in a finding's evidence no longer runs past the edge of the sidebar.
+- **Fix:** copy-for-agent buttons no longer grow into a "Copied" word that pushes the row around; they show a check.
 
 ## 2026.11.19.1
 
