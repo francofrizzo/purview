@@ -13,8 +13,12 @@ test("a finding's evidence opens the places the diff shows and leaves the rest a
   // The file and the line show; the folders are on hover.
   await expect(evidence).toContainText("ledger.ts 17");
   await expect(evidence).not.toContainText("src/billing/");
-  // The analysis's own words read as prose; only places are in code type.
-  await expect(evidence.locator("[data-place]")).toHaveText(["refund.ts 64", "ledger.ts 17", "refund*_test.ts"]);
+  // Places only: the analysis's words and globs are left out; past two, "+N places".
+  await expect(evidence.locator("[data-place]")).toHaveText(["refund.ts 64", "ledger.ts 17"]);
+  await expect(evidence).not.toContainText("covers a replay");
+  await evidence.getByTestId("finding-evidence-more").click();
+  await expect(evidence.locator("[data-place]")).toHaveText(["refund.ts 64", "ledger.ts 17", "capture.ts 30"]);
+  await expect(evidence.getByTestId("finding-evidence-more")).toHaveCount(0);
   await evidence.getByRole("button", { name: "src/billing/ledger.ts:17" }).click();
   const header = hunkHeader(page, "a1b2c3d4e5f60005");
   await expect(header).toHaveAttribute("data-focused", "true");

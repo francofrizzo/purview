@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import type { ArchitectureDeviation, Finding } from "../api/types";
 import { deviationForAgent } from "../lib/architectureForAgent";
 import { useExperiment } from "../lib/experiments";
@@ -123,52 +123,75 @@ export function FindingList({
   );
 }
 
+/** Places shown before the rest fold into "+N places". */
+const PLACES_SHOWN = 2;
+
 /**
- * Where the finding was verified. Each place the diff shows opens there (the
- * same linker the chat and the brief use); a place outside the diff, usually
- * a caller the PR did not touch, stays text.
+ * Where the finding was verified, as places only: the analysis's own words
+ * around them and globs ("no *_test.go in jobs") are left out. Each place
+ * the diff shows opens there (the same linker the chat and the brief use); a
+ * place outside the diff, usually a caller the PR did not touch, stays text.
+ * Past two, the rest wait behind "+N places".
  */
 function Evidence({ text }: { text: string }) {
   const linkFor = useContext(CodeLinkContext);
+  const [all, setAll] = useState(false);
+  const places = evidencePlaces(text);
+  if (!places.length) return null;
+  const shown = all ? places : places.slice(0, PLACES_SHOWN);
+  const more = places.length - shown.length;
   return (
     // Its own line under the finding, each place kept whole where it fits; a
-    // name longer than the column breaks rather than running out of it. Only
-    // places are in code type: the analysis's own words around them ("no
-    // test in jobs") read as prose.
-    <span className="mt-0.5 block [overflow-wrap:anywhere]" style={{ color: "var(--fg-faint)" }} data-testid="finding-evidence">
-      {evidenceParts(text).map((part, i) => {
-        if (!part.ref) return part.text;
-        const link = linkFor?.(part.text);
-        if (!link && !looksLikePlace(part.text)) return part.text;
-        const place = shortPlace(part.text);
+    // name longer than the column breaks rather than running out of it.
+    <span className="mt-0.5 flex flex-wrap gap-x-2 font-mono [overflow-wrap:anywhere]" style={{ color: "var(--fg-faint)" }} data-testid="finding-evidence">
+      {shown.map((ref) => {
+        const link = linkFor?.(ref);
         if (!link) {
           return (
-            <span key={i} className="inline-block max-w-full align-top font-mono" data-tip={part.text} data-place>
-              {place}
+            <span key={ref} className="max-w-full" data-tip={ref} data-place>
+              {shortPlace(ref)}
             </span>
           );
         }
         return (
           <button
-            key={i}
+            key={ref}
             type="button"
-            aria-label={part.text}
+            aria-label={ref}
             data-place
-            className="inline-block max-w-full rounded text-left align-top font-mono underline decoration-dotted underline-offset-2 transition-colors hover:bg-[var(--accent-soft)]"
+            className="max-w-full rounded text-left underline decoration-dotted underline-offset-2 transition-colors hover:bg-[var(--accent-soft)]"
             style={{ color: "var(--accent)" }}
-            data-tip={`${part.text}: ${link.title}`}
+            data-tip={`${ref}: ${link.title}`}
             onClick={link.onOpen}
           >
-            {place}
+            {shortPlace(ref)}
           </button>
         );
       })}
+      {more > 0 ? (
+        <button
+          type="button"
+          className="font-sans transition-colors hover:text-[var(--fg-muted)]"
+          data-testid="finding-evidence-more"
+          data-tip={places.slice(PLACES_SHOWN).join("\n")}
+          onClick={() => setAll(true)}
+        >
+          <UiText>{`+${more} ${more === 1 ? "place" : "places"}`}</UiText>
+        </button>
+      ) : null}
     </span>
   );
 }
 
-/** A path, a file name or a glob ("jobs/*_test.go"), not a word of prose. */
-export const looksLikePlace = (token: string) => /[/.*]|:\d/.test(token);
+/** The evidence's places, in order, once each: paths and file names, with or without a line. */
+export function evidencePlaces(evidence: string): string[] {
+  const out: string[] = [];
+  for (const part of evidenceParts(evidence)) {
+    if (!part.ref || part.text.includes("*") || !/[/.]/.test(part.text)) continue;
+    if (!out.includes(part.text)) out.push(part.text);
+  }
+  return out;
+}
 
 /** "internal/x/engine.go:837–848" as "engine.go 837–848": the file and where; the folders are on hover. */
 function shortPlace(ref: string): string {
