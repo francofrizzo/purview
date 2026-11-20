@@ -29,20 +29,53 @@ test("findings show warnings only: a unit whose findings are all notes shows non
   await openPr(page);
   await openUnit(page, UNITS.charge);
   await page.getByTestId("findings-toggle").click();
-  await expect(page.getByTestId("unit-findings").locator("li")).toHaveCount(1);
+  // Its own warning (its note left out), then the reconciliation's, which cites its ledger.ts:17.
+  await expect(page.getByTestId("unit-findings").locator("li")).toHaveCount(2);
   await openUnit(page, UNITS.retry);
   await expect(page.getByTestId("unit-brief")).toBeVisible();
   await expect(page.getByTestId("findings-toggle")).toHaveCount(0);
 });
 
-test("a warning marks the line it cites in the gutter, with its text on hover", async ({ page }) => {
+test("a warning marks the line it cites in the gutter; the mark opens its warnings, each with its unit", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPr(page);
   await openUnit(page, UNITS.charge);
   const header = hunkHeader(page, "a1b2c3d4e5f60005");
   await header.scrollIntoViewIfNeeded();
   const mark = page.getByTestId("line-warning");
   await expect(mark).toHaveCount(1);
-  await expect(mark).toHaveAttribute("data-tip", /refundCharge\(\) still keys off the raw orderId/);
+  // Hovering opens it and leaving closes it; a click keeps it open.
+  const panel = page.getByTestId("line-flags");
+  await mark.hover();
+  await expect(panel).toBeVisible();
+  await page.mouse.move(5, 400);
+  await expect(panel).toHaveCount(0);
+  await mark.click();
+  await page.mouse.move(5, 400);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("unit-finding")).toHaveCount(2);
+  const own = panel.getByTestId("unit-finding").first();
+  await expect(own).toContainText("refundCharge() still keys off the raw orderId");
+  await expect(own.getByTestId("finding-unit")).toContainText(UNITS.charge);
+  await own.getByTestId("finding-copy").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("refundCharge()");
+  // Cited from the popover, the finding rides on the chat's next message.
+  await own.getByTestId("quote-button").click();
+  await expect(page.getByTestId("chat-panel")).toContainText("refundCharge() still keys");
+  // The other unit's warning opens its unit. (The chat opening beside the
+  // diff may have moved the mark, closing the panel.)
+  if (!(await panel.isVisible())) await mark.click();
+  await panel.getByTestId("unit-finding").nth(1).getByTestId("finding-unit").getByRole("button").click();
+  await expect(page.getByTestId("unit-brief")).toContainText("A Reconciler pages through charge_ledger");
+});
+
+test("another unit's warning that cites this unit's code lists among its findings, naming its unit", async ({ page }) => {
+  await openPr(page);
+  await openUnit(page, UNITS.charge);
+  await page.getByTestId("findings-toggle").click();
+  const cited = page.getByTestId("unit-findings").locator('[data-from="ledger-reconciliation"]');
+  await expect(cited).toContainText("The nightly run reads failed ledger rows");
+  await expect(cited.getByTestId("finding-unit")).toContainText(UNITS.reconcile);
 });
 
 test("a finding copies as a task for an agent", async ({ page, context }) => {
@@ -68,8 +101,14 @@ test("with finding kinds on, a warning says its kind, and a unit's architecture 
   const finding = page.getByTestId("unit-finding").first();
   await expect(finding).toHaveAttribute("data-kind", "bug");
   await expect(finding).toContainText("Possible bug");
-  // The diff's gutter marks the cited line with the kind's icon.
-  await expect(page.locator('[data-testid="line-warning"][data-kind="bug"]').first()).toBeAttached();
+  // ledger.ts:17 carries this bug and the reconciliation's unkinded warning:
+  // the mark is the plain one, and its popover says each kind.
+  await hunkHeader(page, "a1b2c3d4e5f60005").scrollIntoViewIfNeeded();
+  const mark = page.getByTestId("line-warning");
+  await expect(mark).not.toHaveAttribute("data-kind", /.+/);
+  await mark.click();
+  await expect(page.getByTestId("line-flags").getByTestId("unit-finding").first()).toHaveAttribute("data-kind", "bug");
+  await page.keyboard.press("Escape");
 
   await openUnit(page, UNITS.reconcile);
   const toggle = page.getByTestId("findings-toggle");

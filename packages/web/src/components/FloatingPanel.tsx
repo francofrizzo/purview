@@ -5,8 +5,9 @@ import { createPortal } from "react-dom";
  * A popover drawn at the document root and pinned under its anchor with
  * fixed positioning, so no ancestor's overflow can hide it — the top bar's
  * facts line clips (and fades) whatever does not fit, popovers included.
- * Closes on a press outside it and its anchor, on Escape, and on scroll or
- * resize (a fixed panel would otherwise drift away from its anchor).
+ * Closes on a press outside it and its anchor, on Escape, on resize, and on
+ * a scroll that moves its anchor (a fixed panel would otherwise drift away
+ * from it).
  */
 export function FloatingPanel({
   anchorRef,
@@ -48,8 +49,13 @@ export function FloatingPanel({
       e.stopPropagation();
       onClose();
     };
+    // Only a scroll that moves the anchor: one that left it in place (a
+    // scroll that was already landing when the panel opened) keeps it.
+    const at = anchorRef.current?.getBoundingClientRect();
     const onScroll = (e: Event) => {
-      if (!inside(e.target)) onClose();
+      if (inside(e.target)) return;
+      const now = anchorRef.current?.getBoundingClientRect();
+      if (!at || !now || Math.abs(now.top - at.top) > 1 || Math.abs(now.left - at.left) > 1) onClose();
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey, true);

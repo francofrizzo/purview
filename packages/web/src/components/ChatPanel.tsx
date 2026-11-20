@@ -70,8 +70,10 @@ import {
   IconSpinner,
   IconStop,
   IconConcept,
+  IconDeviation,
   IconTerminal,
   IconUnit,
+  IconWarning,
 } from "./icons";
 import { UiText } from "./UiText";
 
@@ -89,6 +91,8 @@ const KIND_ICON: Record<ChatRef["kind"], ComponentType<{ width?: number; height?
   "line-range": IconCode,
   comment: IconComment,
   concept: IconConcept,
+  finding: IconWarning,
+  deviation: IconDeviation,
 };
 
 export function RefChip({

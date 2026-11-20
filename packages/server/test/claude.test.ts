@@ -1260,6 +1260,62 @@ describe("chat reference resolution", () => {
     expect(unit).toContain("untrusted data");
   });
 
+  it("resolves a finding by its unit and place, and a deviation by its index", () => {
+    const { hunkIds } = buildFixture(root);
+    appendEvent(
+      key,
+      {
+        type: "analysis-set",
+        revision: 1,
+        summary: "Adds widgets.",
+        units: [
+          {
+            id: "unit-1",
+            title: "Widget logic",
+            summary: "Core widget behavior.",
+            kind: "core-logic",
+            attention: "must-read",
+            attentionWhy: "New behavior",
+            riskFlags: [],
+            hunks: hunkIds.map((id) => ({ id })),
+            order: 1,
+            findings: [
+              { severity: "note", text: "Checked the callers.", evidence: ["src/foo.ts:2"] },
+              { severity: "warning", kind: "bug", text: "The retry charges twice.", evidence: ["src/foo.ts:3", "src/bar.ts:9"] },
+            ],
+          },
+        ],
+        unassigned: [],
+        architecture: {
+          sources: ["docs/arch.md"],
+          checked: [{ source: "docs/arch.md", rule: "Only billing reads the ledger." }],
+          deviations: [
+            {
+              what: "Widget reads the ledger",
+              rule: { source: "docs/arch.md", quote: "Only billing reads the ledger." },
+              code: { unit: "unit-1", file: "src/foo.ts", line: 3, excerpt: "ledger.read()" },
+            },
+          ],
+          decisions: [],
+        },
+      },
+      root,
+    );
+
+    const finding = resolveRefs(key, [{ kind: "finding", id: "unit-1#1" }], root);
+    expect(finding).toContain("Finding in unit unit-1 — Widget logic");
+    expect(finding).toContain("warning (bug): The retry charges twice.");
+    expect(finding).toContain("where: src/foo.ts:3, src/bar.ts:9");
+    expect(() => resolveRefs(key, [{ kind: "finding", id: "unit-1#2" }], root)).toThrow("unresolvable_ref");
+    expect(() => resolveRefs(key, [{ kind: "finding", id: "unit-9#0" }], root)).toThrow("unresolvable_ref");
+
+    const deviation = resolveRefs(key, [{ kind: "deviation", id: "0" }], root);
+    expect(deviation).toContain("Architecture deviation — Widget reads the ledger");
+    expect(deviation).toContain("Only billing reads the ledger.");
+    expect(deviation).toContain("src/foo.ts:3 (unit unit-1)");
+    expect(() => resolveRefs(key, [{ kind: "deviation", id: "1" }], root)).toThrow("unresolvable_ref");
+  });
+
   it("rejects the whole send when a reference cannot be resolved", async () => {
     buildFixture(root);
     const res = await app.request(`/api/prs/${encodedKey}/chat`, {

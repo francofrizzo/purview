@@ -7,7 +7,6 @@ import { InlineMarkdown } from "./Markdown";
 import { isRangeInDiff, lineAnchor } from "../lib/comments";
 import { lineFlagKind, warningLines } from "../lib/codeLinks";
 import { useExperiment } from "../lib/experiments";
-import { FLAG_LOOK } from "./Findings";
 import { buildThreadGroups, itemCount, threadRange, type DisplayThread, type ThreadGroups } from "../lib/threads";
 import {
   buildMoveIndex,
@@ -687,13 +686,8 @@ export function DiffPane({
     () => warningLines(detail.state.units, detail.files.files, deviations),
     [detail.state.units, detail.files.files, deviations],
   );
-  const warningAt = (path: string, line: number | undefined) => {
-    const flags = line === undefined ? undefined : warnings.get(`${path}:${line}`);
-    if (!flags) return undefined;
-    return flags
-      .map((f) => (kinds && f.kind ? `${FLAG_LOOK[f.kind].label}: ${f.text}` : f.text))
-      .join("\n\n");
-  };
+  const warningAt = (path: string, line: number | undefined) =>
+    line === undefined ? undefined : warnings.get(`${path}:${line}`);
   const warningKindAt = (path: string, line: number | undefined) => {
     const flags = kinds && line !== undefined ? warnings.get(`${path}:${line}`) : undefined;
     return flags ? lineFlagKind(flags) : undefined;

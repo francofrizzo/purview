@@ -7,9 +7,12 @@ app, not for git: say what changed in the review, not which file moved.
 
 ## Unreleased
 
-- **Places under a finding.** Each warning lists the files and lines it cites, two at a time; click "+N places" for the rest.
-- **Fix:** a long file name in a finding's evidence no longer runs past the edge of the sidebar.
-- **Fix:** copy-for-agent buttons no longer grow into a "Copied" word that pushes the row around; they show a check.
+- **Findings on a diff line.** Hover a warning mark in the gutter to read its findings; click it to keep them open.
+- **Citing a finding in the chat.** The quote button on a finding, in the sidebar or the gutter popover, adds it to your next message.
+- **Places under a finding.** Each warning lists the files and lines it cites; "+N places" shows the rest.
+- **Fix:** a warning mark no longer shows in a unit whose findings list is empty; another unit's warning on its code now lists there too.
+- **Fix:** a long file name under a finding no longer runs past the sidebar.
+- **Fix:** copy-for-agent buttons no longer push the row around when clicked.
 
 ## 2026.11.19.1
 

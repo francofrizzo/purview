@@ -42,7 +42,7 @@ import type { HarnessId, ReviewerCommand } from "./agent/types.js";
  */
 
 export const ChatRefSchema = z.object({
-  kind: z.enum(["unit", "hunk", "file", "line-range", "comment", "concept"]),
+  kind: z.enum(["unit", "hunk", "file", "line-range", "comment", "concept", "finding", "deviation"]),
   id: z.string().optional(),
   path: z.string().optional(),
   start: z.number().int().optional(),
@@ -244,6 +244,42 @@ export function resolveRefs(key: PrKey, refs: ChatRef[], root = stateRoot()): st
             `### Concept ${concept!.term}${concept!.isNew ? " (new in this PR)" : ""}`,
             concept!.means,
             concept!.aka.length ? `the code calls it: ${concept!.aka.join(", ")}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        );
+        break;
+      }
+
+      case "finding": {
+        // A finding has no id of its own: `unit-id#n`, its place in that unit's list.
+        const at = ref.id?.lastIndexOf("#") ?? -1;
+        if (!ref.id || at < 1) fail("no finding given");
+        const unit = state.units.find((u) => u.id === ref.id!.slice(0, at));
+        const finding = unit?.findings?.[Number(ref.id!.slice(at + 1))];
+        if (!finding) fail(`no finding "${ref.id}" in the current analysis`);
+        blocks.push(
+          [
+            `### Finding in unit ${unit!.id} — ${unit!.title}`,
+            `${finding!.severity}${finding!.kind ? ` (${finding!.kind})` : ""}: ${finding!.text}`,
+            `where: ${finding!.evidence.join(", ")}`,
+          ].join("\n"),
+        );
+        break;
+      }
+
+      case "deviation": {
+        // Named by its place in the architecture's deviations, as the Overview lists them.
+        const deviation = ref.id ? state.architecture?.deviations[Number(ref.id)] : undefined;
+        if (!deviation) fail(`no architecture deviation "${ref.id ?? ""}" in the current analysis`);
+        const d = deviation!;
+        blocks.push(
+          [
+            `### Architecture deviation — ${d.what}`,
+            `rule (${d.rule.source}${d.rule.heading ? `, ${d.rule.heading}` : ""}): ${d.rule.quote}`,
+            `code: ${d.code.file}:${d.code.line} (unit ${d.code.unit})`,
+            d.code.excerpt,
+            d.why ?? "",
           ]
             .filter(Boolean)
             .join("\n"),

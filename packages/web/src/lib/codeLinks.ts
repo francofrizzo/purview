@@ -6,9 +6,9 @@
  * from what it writes rather than taught a link syntax.
  */
 
-import type { ArchitectureDeviation, FileEntry, FindingKind, Hunk, PrDetail, ReviewUnit } from "../api/types";
+import type { ArchitectureDeviation, ChatRef, FileEntry, Finding, FindingKind, Hunk, PrDetail, ReviewUnit } from "../api/types";
 import type { CodeLink } from "../components/Markdown";
-import { shownFindings } from "./diffModel";
+import { hunkIdsOf } from "./units";
 import { unitDisplayNumbers } from "./unitOrder";
 
 export type CodeTarget =
@@ -47,9 +47,24 @@ export function resolveCodeTarget(
 
 /** What a gutter mark says: a warning of a kind, or an architecture deviation. */
 export type LineFlagKind = FindingKind | "deviation";
-export interface LineFlag {
-  text: string;
-  kind?: LineFlagKind;
+/** One warning or deviation on a line, with what its popover needs to show, copy and cite it. */
+export type LineFlag =
+  | { text: string; kind?: LineFlagKind; ref: ChatRef; unit: { id: string; title: string }; finding: Finding }
+  | { text: string; kind: "deviation"; ref: ChatRef; index: number; deviation: ArchitectureDeviation };
+
+/** A finding's chat ref: it has no id of its own, so its unit and its place in that unit's list. */
+export function findingRef(unitId: string, index: number): ChatRef {
+  return { kind: "finding", id: `${unitId}#${index}` };
+}
+
+/** The diff lines a finding cites, as `path:line` (new side), once each. */
+function citedLines(f: Finding, files: Pick<FileEntry, "path">[]): Set<string> {
+  const places = new Set<string>();
+  for (const place of f.evidence) {
+    const t = resolveCodeTarget(place, { unitIds: new Set(), files });
+    if (t?.kind === "file" && t.line !== undefined) places.add(`${t.path}:${t.line}`);
+  }
+  return places;
 }
 
 /**
@@ -60,31 +75,56 @@ export interface LineFlag {
  * architecture on) mark the line of their code too.
  */
 export function warningLines(
-  units: Pick<ReviewUnit, "findings">[],
+  units: Pick<ReviewUnit, "id" | "title" | "findings">[],
   files: Pick<FileEntry, "path">[],
   deviations: ArchitectureDeviation[] = [],
 ): Map<string, LineFlag[]> {
   const out = new Map<string, LineFlag[]>();
   const add = (key: string, flag: LineFlag) => out.set(key, [...(out.get(key) ?? []), flag]);
   for (const u of units) {
-    for (const f of shownFindings(u.findings)) {
-      const places = new Set<string>();
-      for (const place of f.evidence) {
-        const t = resolveCodeTarget(place, { unitIds: new Set(), files });
-        if (t?.kind === "file" && t.line !== undefined) places.add(`${t.path}:${t.line}`);
-      }
-      for (const key of places) add(key, { text: f.text, ...(f.kind ? { kind: f.kind } : {}) });
-    }
+    (u.findings ?? []).forEach((f, i) => {
+      if (f.severity !== "warning") return;
+      const flag: LineFlag = { text: f.text, ...(f.kind ? { kind: f.kind } : {}), ref: findingRef(u.id, i), unit: { id: u.id, title: u.title }, finding: f };
+      for (const key of citedLines(f, files)) add(key, flag);
+    });
   }
-  for (const d of deviations) {
+  deviations.forEach((d, index) => {
     const path = resolveDiffPath(d.code.file, files);
-    if (path) add(`${path}:${d.code.line}`, { text: d.what, kind: "deviation" });
+    if (path) add(`${path}:${d.code.line}`, { text: d.what, kind: "deviation", ref: { kind: "deviation", id: String(index) }, index, deviation: d });
+  });
+  return out;
+}
+
+/**
+ * Warnings of other units that cite a line of this unit's hunks: a finding
+ * belongs to the unit whose change causes it, but the line it points at may
+ * sit in another, which shows it too.
+ */
+export function citingFindings(
+  detail: Pick<PrDetail, "files"> & { state: { units: ReviewUnit[] } },
+  unit: ReviewUnit,
+): { unit: ReviewUnit; index: number; finding: Finding }[] {
+  const own = new Set(hunkIdsOf(unit));
+  const files = detail.files.files;
+  const out: { unit: ReviewUnit; index: number; finding: Finding }[] = [];
+  for (const u of detail.state.units) {
+    if (u.id === unit.id) continue;
+    (u.findings ?? []).forEach((f, index) => {
+      if (f.severity !== "warning") return;
+      const here = [...citedLines(f, files)].some((key) => {
+        const at = key.lastIndexOf(":");
+        const file = files.find((x) => x.path === key.slice(0, at));
+        const hunk = file ? hunkAtLine(file.hunks, Number(key.slice(at + 1))) : null;
+        return hunk !== null && own.has(hunk);
+      });
+      if (here) out.push({ unit: u, index, finding: f });
+    });
   }
   return out;
 }
 
 /** One kind when every flag on the line shares it; mixed or unkinded, none. */
-export function lineFlagKind(flags: LineFlag[]): LineFlagKind | undefined {
+export function lineFlagKind(flags: Pick<LineFlag, "kind">[]): LineFlagKind | undefined {
   const kind = flags[0]?.kind;
   return kind && flags.every((f) => f.kind === kind) ? kind : undefined;
 }

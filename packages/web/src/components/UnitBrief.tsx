@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { FileEntry, HeartSegment, Hunk, PrDetail, ReviewUnit } from "../api/types";
 import { isGeneratedUnit } from "../api/types";
 import { orderUnitHunks, shownFindings, skippedIds } from "../lib/diffModel";
+import { citingFindings } from "../lib/codeLinks";
 import { changelogView } from "../lib/changelog";
 import { changeMix, fileChangeKind, formatShare } from "../lib/changeMix";
 import { useExperiment } from "../lib/experiments";
@@ -148,7 +149,6 @@ export function UnitBrief({
   onJumpHunk,
   onCite,
   onMove,
-  onOpenDeviation,
   changelog,
   extra,
   highlight,
@@ -159,8 +159,6 @@ export function UnitBrief({
   onJumpHunk: (hunkId: string, line?: number) => void;
   /** add this unit to the chat's next message */
   onCite?: () => void;
-  /** the Overview, at its architecture deviation with this index */
-  onOpenDeviation?: (index: number) => void;
   /** a correction of the analysis: the unit belongs in another group */
   onMove?: (attention: ReviewUnit["attention"]) => void;
   changelog?: { activeRevisions: readonly number[]; onSelectRevision: (r: number) => void };
@@ -175,7 +173,9 @@ export function UnitBrief({
   const heart = heartOf(unit).length ? heartSegments(unit) : [];
   const files = generated ? [] : unitFiles(detail, unit);
   const mix = generated ? null : changeMix(detail.files.files, new Set(hunkIdsOf(unit)));
-  const warnings = shownFindings(unit.findings).length;
+  // Other units' warnings that cite this unit's lines show here too.
+  const cited = useMemo(() => (generated ? [] : citingFindings(detail, unit)), [generated, detail, unit]);
+  const warnings = shownFindings(unit.findings).length + cited.length;
   // With finding kinds on, the unit's architecture deviations (written once,
   // in the Overview) count and show among its findings.
   const kinds = useExperiment("findingKinds");
@@ -295,7 +295,7 @@ export function UnitBrief({
             <UnitFileList detail={detail} unit={unit} onJump={onJumpHunk} />
           </div>
         ) : null}
-        {open === "findings" ? <FindingList findings={unit.findings ?? []} unitTitle={unit.title} deviations={deviations} onOpenDeviation={onOpenDeviation} /> : null}
+        {open === "findings" ? <FindingList findings={unit.findings ?? []} unit={unit} cited={cited} deviations={deviations} /> : null}
       </div>
 
       {/* The last row: the unit's history on the left, the unit's two

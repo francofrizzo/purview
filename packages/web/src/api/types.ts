@@ -1186,11 +1186,11 @@ export interface DiscardPendingResult {
  * resolves it into whatever context the agent needs (the unit's hunks, the file's
  * diff, the quoted lines…), so the UI only ever carries the pointer.
  */
-export type ChatRefKind = "unit" | "hunk" | "file" | "line-range" | "comment" | "concept";
+export type ChatRefKind = "unit" | "hunk" | "file" | "line-range" | "comment" | "concept" | "finding" | "deviation";
 
 export interface ChatRef {
   kind: ChatRefKind;
-  /** unit id, hunk id or comment id, depending on `kind` */
+  /** unit id, hunk id or comment id, depending on `kind`; a finding's `unit-id#n`, a deviation's index */
   id?: string;
   path?: string;
   /** 1-based, inclusive, for line-range refs (and the anchor line of a comment) */

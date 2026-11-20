@@ -927,6 +927,11 @@ const units: ReviewUnit[] = [
         text: "verdictFor() calls two rows with different ids an amount-mismatch even when the amounts agree; the name promises more than the check.",
         evidence: ["src/billing/reconcile.ts:27"],
       },
+      {
+        severity: "warning",
+        text: "The nightly run reads failed ledger rows as charges, so a declined card shows up as a missing gateway capture.",
+        evidence: ["src/billing/reconcile.ts:27", "src/billing/ledger.ts:17"],
+      },
     ],
     hunks: [
       { id: "a1b2c3d4e5f6000d", label: "row types and the verdict rule" },

@@ -162,6 +162,7 @@ import { AttachmentContext, CodeLinkContext, GlossaryContext, InlineMarkdown } f
 import { buildGlossary } from "../lib/glossary";
 import { noteFor } from "../lib/shape";
 import { useAttachmentScope } from "../components/Attachments";
+import { FindingActionsContext, type FindingActions } from "../components/Findings";
 import { UiText } from "../components/UiText";
 
 /** No changelog highlight; one shared array, so nothing downstream sees a new one each render. */
@@ -1379,6 +1380,11 @@ export function PrView() {
     [detail, openUnitFromText, openFileFromText],
   );
 
+  // What a finding's row offers, in the sidebar and in a gutter mark's popover.
+  const findingActions = useMemo<FindingActions>(
+    () => ({ cite: quote, openUnit: openUnitFromText, openDeviation, linkFor: textLinks }),
+    [quote, openUnitFromText, openDeviation, textLinks],
+  );
   if (isLoading) {
     return (
       <Centered>
@@ -1435,7 +1441,6 @@ export function PrView() {
       onJumpHunk={jumpToUnitHunk}
       onCite={() => quote({ kind: "unit", id: u.id })}
       onMove={(attention) => reclassifyUnit(u.id, { attention })}
-      onOpenDeviation={openDeviation}
       changelog={{ activeRevisions: highlightRevisions, onSelectRevision: toggleHighlight }}
       extra={
         isGeneratedUnit(u) ? (
@@ -1977,6 +1982,7 @@ export function PrView() {
     ) : null;
   return (
     <AttachmentContext.Provider value={attachmentScope}>
+    <FindingActionsContext.Provider value={findingActions}>
     <GlossaryContext.Provider value={glossary}>
     <div className="flex h-full flex-col">
       <TopBar
@@ -2671,6 +2677,7 @@ export function PrView() {
       ) : null}
     </div>
     </GlossaryContext.Provider>
+    </FindingActionsContext.Provider>
     </AttachmentContext.Provider>
   );
 }

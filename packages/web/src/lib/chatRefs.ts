@@ -17,6 +17,8 @@ export function refKey(ref: ChatRef): string {
     case "unit":
     case "comment":
     case "concept":
+    case "finding":
+    case "deviation":
       return `${ref.kind}:${ref.id ?? ""}`;
     case "hunk":
       return `hunk:${ref.id ?? ""}`;
@@ -60,6 +62,10 @@ export interface RefLabelContext {
   hunk?: (id: string) => { file: string; oldStart: number; oldLines: number; newStart: number; newLines: number } | undefined;
   /** `line` is null for a file-level comment; `startLine` set on a multi-line one */
   comment?: (id: string) => { file: string; line: number | null; startLine?: number | null } | undefined;
+  /** a finding's text, and its unit's title */
+  finding?: (id: string) => { text: string; unit: string } | undefined;
+  /** a deviation's situation */
+  deviation?: (id: string) => string | undefined;
 }
 
 /** The file's basename — chips are narrow, and the directory is rarely the point. */
@@ -94,6 +100,14 @@ export function refLabel(ref: ChatRef, ctx: RefLabelContext = {}): string {
     }
     case "concept":
       return ref.id || "concept";
+    case "finding": {
+      const f = ref.id ? ctx.finding?.(ref.id) : undefined;
+      return f ? clip(f.text) : "finding";
+    }
+    case "deviation": {
+      const what = ref.id ? ctx.deviation?.(ref.id) : undefined;
+      return what ? clip(what) : "deviation";
+    }
     case "comment": {
       const c = ref.id ? ctx.comment?.(ref.id) : undefined;
       const where = c
@@ -121,6 +135,14 @@ export function refTitle(ref: ChatRef, ctx: RefLabelContext = {}): string {
       return `File: ${ref.path ?? ""}`;
     case "concept":
       return `Concept: ${ref.id ?? ""}`;
+    case "finding": {
+      const f = ref.id ? ctx.finding?.(ref.id) : undefined;
+      return f ? `Finding in ${f.unit}: ${f.text}` : "Finding";
+    }
+    case "deviation": {
+      const what = ref.id ? ctx.deviation?.(ref.id) : undefined;
+      return what ? `Architecture deviation: ${what}` : "Architecture deviation";
+    }
     case "line-range":
       return `${ref.path ?? ""} lines ${ref.start ?? "?"}–${ref.end ?? "?"} (${ref.side ?? "new"} side)`;
     case "comment": {
@@ -130,6 +152,14 @@ export function refTitle(ref: ChatRef, ctx: RefLabelContext = {}): string {
     default:
       return "";
   }
+}
+
+/** A chip's few words of a finding: its start, to the first word break past 32 characters. */
+function clip(text: string): string {
+  const plain = text.replace(/[`*_]/g, "");
+  if (plain.length <= 36) return plain;
+  const cut = plain.lastIndexOf(" ", 32);
+  return `${plain.slice(0, cut > 16 ? cut : 32)}…`;
 }
 
 function shortId(id: string): string {
@@ -170,5 +200,12 @@ export function refContext(
       const c = byId.get(id);
       return c ? { file: c.file, line: c.line, startLine: c.startLine } : undefined;
     },
+    finding: (id) => {
+      const at = id.lastIndexOf("#");
+      const u = units.get(id.slice(0, at));
+      const f = u?.findings?.[Number(id.slice(at + 1))];
+      return u && f ? { text: f.text, unit: u.title } : undefined;
+    },
+    deviation: (id) => detail?.state.architecture?.deviations[Number(id)]?.what,
   };
 }

@@ -1,6 +1,7 @@
-import type { LineFlagKind } from "../lib/codeLinks";
-import { FLAG_LOOK } from "./Findings";
-import { memo, type MouseEvent, type ReactNode } from "react";
+import type { LineFlag, LineFlagKind } from "../lib/codeLinks";
+import { FLAG_LOOK, LineFlagsPanel } from "./Findings";
+import { FloatingPanel } from "./FloatingPanel";
+import { memo, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { DisplayThread } from "../lib/threads";
 import type { Tok } from "../lib/highlight";
 import type { CharRange, DiffRow } from "../lib/diffModel";
@@ -330,7 +331,7 @@ function Gutter({
   background: string;
   selected?: boolean;
   /** the warnings the analysis found on this line (see `warningLines`), marked left of the number */
-  warning?: string;
+  warning?: LineFlag[];
   /** their one kind (finding kinds on), drawn as its icon instead of the generic mark */
   warningKind?: LineFlagKind;
 } & Pick<GutterSelectProps, "onSelectDown" | "onSelectEnter">) {
@@ -355,23 +356,68 @@ function Gutter({
         interactive && onSelectEnter ? () => onSelectEnter(side, number!) : undefined
       }
     >
-      {warning ? (
-        <span
-          className="absolute left-[3px] top-[2px] inline-flex"
-          style={{ color: "var(--warn)" }}
-          data-tip={warning}
-          aria-label={`Warning: ${warning}`}
-          data-testid="line-warning"
-          data-kind={warningKind}
-        >
-          {(() => {
-            const Icon = warningKind ? FLAG_LOOK[warningKind].Icon : IconWarning;
-            return <Icon width={13} height={13} />;
-          })()}
-        </span>
-      ) : null}
+      {warning?.length ? <LineFlagMark flags={warning} kind={warningKind} /> : null}
       {number ?? ""}
     </span>
+  );
+}
+
+/**
+ * A gutter's warning mark: its kind's icon, opening the line's warnings in a
+ * popover (each with its unit, a cite in the chat and a copy for an agent).
+ * Hovering opens it, and leaving the mark and the popover closes it; a click
+ * keeps it open until a press elsewhere or Escape. Its press stays its own,
+ * so it never starts a line selection.
+ */
+function LineFlagMark({ flags, kind }: { flags: LineFlag[]; kind?: LineFlagKind }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<"hover" | "pinned" | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const later = (fn: () => void, ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(fn, ms);
+  };
+  // A short wait each way: passing over the gutter opens nothing, and the
+  // pointer can cross the gap from the mark to the popover.
+  const enter = () => later(() => setOpen((o) => o ?? "hover"), 150);
+  const leave = () => later(() => setOpen((o) => (o === "hover" ? null : o)), 250);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const Icon = kind ? FLAG_LOOK[kind].Icon : IconWarning;
+  const label = kind ? FLAG_LOOK[kind].label : flags.length === 1 ? "Warning" : `${flags.length} warnings`;
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className="absolute left-[3px] top-[2px] inline-flex cursor-pointer rounded-sm"
+        style={{ color: "var(--warn)" }}
+        aria-label={`${label}: ${flags.map((f) => f.text).join(" ")}`}
+        aria-expanded={open !== null}
+        data-testid="line-warning"
+        data-kind={kind}
+        onMouseEnter={enter}
+        onMouseLeave={leave}
+        // Its own press: no line selection, and no focus, whose scroll into view would close the panel.
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          window.clearTimeout(timer.current);
+          setOpen((o) => (o === "pinned" ? null : "pinned"));
+        }}
+      >
+        <Icon width={13} height={13} />
+      </button>
+      {open ? (
+        <FloatingPanel anchorRef={ref} onClose={() => setOpen(null)} label="Findings on this line">
+          <div onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={leave}>
+            <LineFlagsPanel flags={flags} />
+          </div>
+        </FloatingPanel>
+      ) : null}
+    </>
   );
 }
 
@@ -421,7 +467,7 @@ export interface DiffLineProps extends GutterSelectProps, LineCommentProps, Remo
   /** the highlighted changelog revision introduced this line (see lib/revisionHighlight.ts) */
   changed?: boolean;
   /** the analysis's warnings citing this line, shown in the new-side gutter */
-  warning?: string;
+  warning?: LineFlag[];
   warningKind?: LineFlagKind;
   onDefinitionClick?: OnDefinitionClick;
   isDefinedInDiff?: IsDefinedInDiff;
@@ -539,7 +585,7 @@ export interface SplitHalfProps extends LineCommentProps, RemovalMarkerProps {
   pairMoved?: boolean;
   changed?: boolean;
   /** see `DiffLineProps.warning` */
-  warning?: string;
+  warning?: LineFlag[];
   warningKind?: LineFlagKind;
   onDefinitionClick?: OnDefinitionClick;
   isDefinedInDiff?: IsDefinedInDiff;
@@ -692,7 +738,7 @@ export interface SplitDiffLineProps {
   removedAboveLeft?: string;
   removedBelowLeft?: string;
   /** see `DiffLineProps.warning`; warnings cite new-side lines, so the right half */
-  warningRight?: string;
+  warningRight?: LineFlag[];
   warningKindRight?: LineFlagKind;
   onDefinitionClick?: OnDefinitionClick;
   isDefinedInDiff?: IsDefinedInDiff;
