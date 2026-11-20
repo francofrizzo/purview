@@ -397,7 +397,7 @@ export function TopBar({
           disabled={refreshing}
           style={stale ? { color: "var(--accent)", borderColor: "var(--accent)" } : undefined}
         >
-          <IconRefresh width={12} height={12} className={refreshing ? "animate-spin" : undefined} />
+          <IconRefresh width={12} height={12} className={refreshing ? "animate-spin [animation-direction:reverse]" : undefined} />
           {stale ? <UiText className="hidden md:inline">new commits</UiText> : null}
         </button>
         {/* Done with it: put it away and go home. Shown while it is not

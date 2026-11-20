@@ -1854,7 +1854,7 @@ function UpdateButton({ prKey }: { prKey: string }) {
       <IconRefresh
         width={11}
         height={11}
-        className={refresh.isPending ? "animate-spin" : undefined}
+        className={refresh.isPending ? "animate-spin [animation-direction:reverse]" : undefined}
       />
       <UiText>new commits</UiText>
     </button>
