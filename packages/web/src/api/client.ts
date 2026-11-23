@@ -85,6 +85,7 @@ import type {
   ToolKind,
   VersionInfo,
   SkillManifest,
+  AmpStatus,
 } from "./types";
 
 export const MOCK = import.meta.env.VITE_MOCK === "1";
@@ -733,6 +734,16 @@ export const api = {
   async patchUnit(key: string, unitId: string, patch: Partial<ReviewUnit>): Promise<void> {
     if (MOCK) return mockApi.patchUnit(key, unitId, patch);
     await post(`/prs/${encodeKey(key)}/units/${encodeURIComponent(unitId)}`, patch);
+  },
+
+  async ampStatus(key: string): Promise<AmpStatus> {
+    if (MOCK) return mockApi.ampStatus(key);
+    return request<AmpStatus>(`/prs/${encodeKey(key)}/amp`);
+  },
+
+  async sendToAmp(key: string): Promise<AmpStatus> {
+    if (MOCK) return mockApi.sendToAmp(key);
+    return request<AmpStatus>(`/prs/${encodeKey(key)}/amp/send`, { method: "POST" });
   },
 
   async listComments(key: string): Promise<DraftComment[]> {

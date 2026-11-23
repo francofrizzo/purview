@@ -15,6 +15,7 @@ import { formatRevisionSummary, revisionSummaryLines } from "../lib/revisionSumm
 import { stackedOnLink } from "../lib/stacked";
 import { CopyPathButton } from "./DiffPane";
 import { FloatingPanel } from "./FloatingPanel";
+import { AmpThreadChip } from "./experiments/AmpThread";
 import { useModalBackground } from "./Modal";
 import { OverflowMenu } from "./OverflowMenu";
 import {
@@ -325,6 +326,7 @@ export function TopBar({
           <span className="hidden flex-none md:inline-flex">
             <StackedOnChip link={stackedOnLink(meta, detail.basePrTracked === true)} />
           </span>
+          <AmpThreadChip prKey={detail.key} />
         </div>
       </div>
 

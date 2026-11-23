@@ -2459,6 +2459,7 @@ export function PrView() {
           >
         {dock === "comments" ? (
           <DraftsDrawer
+            prKey={prKey}
             drafts={drafts}
             deleting={deleteComment.isPending ? (deleteComment.variables ?? null) : null}
             bundle={bundle}

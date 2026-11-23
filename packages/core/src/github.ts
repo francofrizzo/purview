@@ -321,6 +321,22 @@ export function fetchPullRequest(key: PrKey): PullRequestInfo {
 }
 
 /**
+ * The PR's commit messages, oldest first (`pulls/{n}/commits`, every page).
+ * Each comes back as one JSON string per line, since a message spans lines.
+ */
+export async function fetchPullCommitMessages(key: PrKey): Promise<string[]> {
+  const out = await ghAsync([
+    "api",
+    ...hostArgs(key.host),
+    "--paginate",
+    `repos/${key.owner}/${key.repo}/pulls/${key.number}/commits?per_page=100`,
+    "--jq",
+    ".[].commit.message | @json",
+  ]);
+  return out.split("\n").filter(Boolean).map((line) => JSON.parse(line) as string);
+}
+
+/**
  * The PR's unified diff, from `compare/base...head` with the v3.diff media
  * type: byte for byte what `pulls/{n}` serves as v3.diff, minus that
  * endpoint's 300-file limit (HTTP 406 above it), and pinned to the exact

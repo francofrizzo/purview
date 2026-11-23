@@ -102,7 +102,8 @@ import {
   markPublished,
   setCommentAudience,
 } from "./comments.js";
-import { deliveredNote, formatAgentNotes, waitForAgentNotes } from "./agent-notes.js";
+import { agentNotesNow, deliveredNote, waitForAgentNotes } from "./agent-notes.js";
+import { ampStatus, ampThreadOf, sendNotesToAmp } from "./amp.js";
 import { headShaOf, recoverCommentNodeId, syncCommentsToGithub } from "./comment-sync.js";
 import {
   assertAttachmentRefsExist,
@@ -182,7 +183,7 @@ import {
 } from "./repo-config.js";
 import { agentView, checkAgentSelection, resolveAgent, resolveChatAgent } from "./repo-config.js";
 import { DEFAULT_HARNESS, getHarness, listedHarnessIds, registeredHarnessIds } from "./agent/registry.js";
-import { AnalysisLanguageSchema, EditorSelectionSchema, EXPERIMENT_IDS, generateLanToken, readConfig, writeConfig, type ReviewerConfig } from "./config.js";
+import { AnalysisLanguageSchema, EditorSelectionSchema, EXPERIMENT_IDS, experimentOn, generateLanToken, readConfig, writeConfig, type ReviewerConfig } from "./config.js";
 import { cachedCommitted, loadCommittedConfig } from "./team-config.js";
 import {
   findImportCandidates,
@@ -1434,14 +1435,27 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   app.get("/api/prs/:key/agent-notes", (c) => {
     const key = keyParam(c);
-    const meta = readMeta(key, root);
-    const revision = loadState(key, root).currentRevision;
-    const comments = readComments(key, root);
-    const pending = pendingAgentNotes(comments);
-    const withdrawn = pendingAgentWithdrawals(comments, readDeletedComments(key, root));
-    const files = readFilesJson(key, revision, root).files;
-    const markdown = formatAgentNotes(pending, { meta, revision, headSha: headShaOf(key, root), files, withdrawn });
+    const { pending, withdrawn, markdown } = agentNotesNow(key, root);
     return c.json({ pending: pending.map((n) => deliveredNote(n)), withdrawn, markdown });
+  });
+
+  // The Amp integration (an experiment; see amp.ts): which thread the PR's
+  // notes go to and how the last send went, and a send now (a retry).
+  app.get("/api/prs/:key/amp", async (c) => {
+    const key = keyParam(c);
+    if (!experimentOn("ampIntegration", root)) throw new HttpError(404, "experiment_off", "The Amp integration is off");
+    const status = ampStatus(key, root);
+    try {
+      return c.json({ sending: false, ...status, thread: await ampThreadOf(key, root) });
+    } catch (err) {
+      return c.json({ sending: false, ...status, thread: status?.thread ?? null, error: `Could not read the PR's commits: ${err instanceof Error ? err.message : String(err)}` });
+    }
+  });
+
+  app.post("/api/prs/:key/amp/send", loopbackOnly({ port }), async (c) => {
+    const key = keyParam(c);
+    if (!experimentOn("ampIntegration", root)) throw new HttpError(404, "experiment_off", "The Amp integration is off");
+    return c.json(await sendNotesToAmp(key, root));
   });
 
   app.post("/api/prs/:key/agent-notes/pickup", async (c) => {
@@ -1453,13 +1467,7 @@ export function createApp(opts: AppOptions = {}): Hono {
     }).parse(await readJsonBody(c));
     await waitForAgentNotes(key, root, wait, c.req.raw.signal);
     if (c.req.raw.signal.aborted) throw new HttpError(499, "request_aborted");
-    const meta = readMeta(key, root);
-    const revision = loadState(key, root).currentRevision;
-    const comments = readComments(key, root);
-    const pending = pendingAgentNotes(comments);
-    const withdrawn = pendingAgentWithdrawals(comments, readDeletedComments(key, root));
-    const files = readFilesJson(key, revision, root).files;
-    const markdown = formatAgentNotes(pending, { meta, revision, headSha: headShaOf(key, root), files, withdrawn });
+    const { pending, withdrawn, markdown, revision } = agentNotesNow(key, root);
     const marked = markPickedUp(key, pending.map((n) => n.id), agent, root);
     markWithdrawalsDelivered(key, withdrawn.map((w) => w.id), root);
     const notes = pending.map((n) => deliveredNote(marked.find((m) => m.id === n.id)!, n));

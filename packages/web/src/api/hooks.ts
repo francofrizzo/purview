@@ -62,6 +62,7 @@ import type {
   SkillManifest,
   CommentAudience,
   PublishCommentResult,
+  AmpStatus,
 } from "./types";
 
 export const qk = {
@@ -76,6 +77,7 @@ export const qk = {
   skillManifest: ["skill-manifest"] as const,
   pr: (key: string) => ["pr", key] as const,
   comments: (key: string) => ["comments", key] as const,
+  amp: (key: string) => ["amp", key] as const,
   /** under qk.comments, so every comments invalidation refreshes the trash too */
   deletedComments: (key: string) => ["comments", key, "deleted"] as const,
   archivedComments: (key: string) => ["comments", key, "archived"] as const,
@@ -696,6 +698,32 @@ export function useSync(key: string): UseMutationResult<SyncResult, Error, void>
       void qc.invalidateQueries({ queryKey: qk.pr(key) });
       void qc.invalidateQueries({ queryKey: qk.comments(key) });
       void qc.invalidateQueries({ queryKey: qk.review(key) });
+    },
+  });
+}
+
+/**
+ * The PR's Amp thread and its last send (the Amp integration experiment).
+ * Re-read while a send runs, and whenever the notes change, since a save is
+ * what sends them.
+ */
+export function useAmpStatus(key: string, enabled: boolean) {
+  return useQuery<AmpStatus>({
+    queryKey: qk.amp(key),
+    queryFn: () => api.ampStatus(key),
+    enabled: Boolean(key) && enabled,
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.sending ? 1_500 : 15_000),
+  });
+}
+
+export function useSendToAmp(key: string) {
+  const qc = useQueryClient();
+  return useMutation<AmpStatus, Error, void>({
+    mutationFn: () => api.sendToAmp(key),
+    onSuccess: (status) => {
+      qc.setQueryData(qk.amp(key), status);
+      void qc.invalidateQueries({ queryKey: qk.comments(key) });
     },
   });
 }

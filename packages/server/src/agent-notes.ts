@@ -1,5 +1,6 @@
 import type { FileDiff, Meta, PrKey } from "@reviewer/core";
-import { keyToString } from "@reviewer/core";
+import { keyToString, loadState, readFilesJson, readMeta } from "@reviewer/core";
+import { headShaOf } from "./comment-sync.js";
 import { anchoringHunkOf, commentEvents, pendingAgentNotes, pendingAgentWithdrawals, readComments, readDeletedComments, type AgentNoteWithdrawal, type Comment } from "./comments.js";
 
 const languages: Record<string, string> = { ts: "ts", tsx: "tsx", js: "js", jsx: "jsx", py: "python", rb: "ruby", rs: "rust", go: "go", json: "json", css: "css", sh: "sh", md: "markdown", yml: "yaml", yaml: "yaml" };
@@ -66,6 +67,18 @@ export function formatAgentNotes(notes: Comment[], { meta, revision, headSha, fi
       quote(note.body));
   }
   return parts.join("\n\n") + "\n";
+}
+
+/** What an agent would be handed now: the pending notes and withdrawals, and the message they make. */
+export function agentNotesNow(key: PrKey, root: string): { pending: Comment[]; withdrawn: AgentNoteWithdrawal[]; markdown: string; revision: number } {
+  const meta = readMeta(key, root);
+  const revision = loadState(key, root).currentRevision;
+  const comments = readComments(key, root);
+  const pending = pendingAgentNotes(comments);
+  const withdrawn = pendingAgentWithdrawals(comments, readDeletedComments(key, root));
+  const files = readFilesJson(key, revision, root).files;
+  const markdown = formatAgentNotes(pending, { meta, revision, headSha: headShaOf(key, root), files, withdrawn });
+  return { pending, withdrawn, markdown, revision };
 }
 
 /** Subscribe before reading; every wake rechecks the source of truth. */

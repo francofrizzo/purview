@@ -71,6 +71,7 @@ import type {
   CommentAudience,
   PublishCommentResult,
   DiffSize,
+  AmpStatus,
 } from "../api/types";
 import {
   mockConversation,
@@ -807,6 +808,11 @@ function importCandidatesFor(rkey: string, sources: ImportSource[]): ImportCandi
   return [...out.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
+let ampStatus: AmpStatus = {
+  thread: { id: "T-0a1b2c3d-1111-4222-8333-444455556666", url: "https://ampcode.com/threads/T-0a1b2c3d-1111-4222-8333-444455556666", source: "commit" },
+  sending: false,
+};
+
 export const mockApi = {
   async getSkillManifest(): Promise<SkillManifest> {
     return {
@@ -1528,6 +1534,21 @@ export const mockApi = {
     t.viewerCanUnresolve = resolved;
     const { isResolved, resolvedBy, viewerCanResolve, viewerCanUnresolve } = t;
     return { thread: { id, isResolved, resolvedBy, viewerCanResolve, viewerCanUnresolve } };
+  },
+
+  // The Amp integration: the fixture's PR names a thread in its commits.
+  async ampStatus(_key: string): Promise<AmpStatus> {
+    await delay(40);
+    return structuredClone(ampStatus);
+  },
+
+  async sendToAmp(_key: string): Promise<AmpStatus> {
+    await delay(60);
+    const at = new Date().toISOString();
+    const pending = drafts.filter((d) => d.audience === "agent" && !d.pickedUp);
+    for (const d of pending) d.pickedUp = { at, by: "Amp" };
+    ampStatus = { ...ampStatus, sending: false, sentAt: at, sent: pending.length, error: undefined };
+    return structuredClone(ampStatus);
   },
 
   async listComments(_key: string): Promise<DraftComment[]> {

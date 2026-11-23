@@ -50,6 +50,7 @@ import { FormatRow, FormattingToggle, SuggestButton, useComposerFormat, type Com
 import { EmojiPicker } from "./EmojiPicker";
 import { CommentCard, IconAction, type CommentActionError } from "./CommentCard";
 import { UiText } from "./UiText";
+import { AmpThreadLine } from "./experiments/AmpThread";
 
 /**
  * What the composer is pointed at. A file-level target carries no line and no
@@ -796,6 +797,7 @@ export function CommentBody({
  * review on GitHub, then what has already gone public.
  */
 export function DraftsDrawer({
+  prKey,
   drafts,
   deleting,
   bundle,
@@ -842,6 +844,8 @@ export function DraftsDrawer({
   undoing?: boolean;
   /** the id of the draft whose delete is in flight */
   deleting?: string | null;
+  /** the PR, for where its notes for agents go (the Amp integration) */
+  prKey?: string;
   /** diff + PR identity the agent-facing markdown needs; omit to hide copying */
   bundle?: Omit<BundleSource, "comments">;
   onJump: (draft: DraftComment) => void;
@@ -1076,6 +1080,7 @@ export function DraftsDrawer({
                     ) : null}
                   </div>
                 ) : null}
+                {prKey ? <AmpThreadLine prKey={prKey} pending={notes.length - pickedUp.length} /> : null}
                 {cards(notes)}
               </section>
             ) : null}

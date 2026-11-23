@@ -1619,3 +1619,21 @@ export interface SkillManifest {
 export interface PickedUp { at: string; by: string }
 
 export interface Editor { id: string; name: string; available: boolean; command: string }
+
+/* -------------------------------------------------------------------- amp */
+
+/** The Amp thread a PR names (an `Amp-Thread-ID:` trailer or a link), where its notes for agents go. */
+export interface AmpThread {
+  id: string;
+  url: string;
+  source: "description" | "commit" | "link";
+}
+
+/** GET /api/prs/:key/amp (the Amp integration experiment): the thread and how the last send went. */
+export interface AmpStatus {
+  thread: AmpThread | null;
+  sending: boolean;
+  sentAt?: string;
+  sent?: number;
+  error?: string;
+}

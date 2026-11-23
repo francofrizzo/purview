@@ -10,6 +10,7 @@ import { maybeOnboard } from "./onboarding.js";
 import { pruneCheckouts } from "./pr-checkout.js";
 import { refreshInstalledSkills } from "./skill-command.js";
 import { startReviewWatch } from "./review-watch.js";
+import { startAmpDelivery } from "./amp.js";
 
 /**
  * Shared entry point, called both by the dev entry (`index.ts`, which serves
@@ -95,6 +96,8 @@ export async function main(opts: MainOptions = {}): Promise<void> {
   // review-watch.ts) disables polling entirely, e.g. for tests or a
   // guaranteed-no-background-gh-calls run.
   startReviewWatch(ROOT, { analyzeAllowed: autoAnalyzeEnvAllows });
+  // Notes for agents go to the PR's Amp thread while that experiment is on.
+  startAmpDelivery(ROOT);
 }
 
 /**
