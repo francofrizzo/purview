@@ -224,6 +224,7 @@ const globalConfig: {
   aiReviewers: string[];
   extraAuthors: string[];
   updateCheck: boolean;
+  ampByDefault: boolean;
   experiments: NonNullable<GlobalConfig["experiments"]>;
 } = {
   analysisAgent: null,
@@ -236,6 +237,14 @@ const globalConfig: {
   // The fixture's bot-opened PR (billing #502) lands under "Your PRs" through this.
   extraAuthors: ["acme-agent[bot]"],
   updateCheck: true,
+  // reviewer.mockAmp=on: your PRs send notes to their Amp thread by default.
+  ampByDefault: (() => {
+    try {
+      return localStorage.getItem("reviewer.mockAmp") === "on";
+    } catch {
+      return false;
+    }
+  })(),
   // reviewer.mockExperiments: a comma list of experiments that start on.
   experiments: (() => {
     try {
@@ -808,6 +817,8 @@ function importCandidatesFor(rkey: string, sources: ImportSource[]): ImportCandi
   return [...out.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
+/** The PR's own Amp switch; null follows Settings. */
+let ampOverride: boolean | null = null;
 let ampStatus: AmpStatus = {
   mine: true,
   thread: { id: "T-0a1b2c3d-1111-4222-8333-444455556666", url: "https://ampcode.com/threads/T-0a1b2c3d-1111-4222-8333-444455556666", source: "commit" },
@@ -1045,6 +1056,7 @@ export const mockApi = {
     if (patch.extraAuthors !== undefined) globalConfig.extraAuthors = patch.extraAuthors;
     if (patch.experiments !== undefined) globalConfig.experiments = { ...globalConfig.experiments, ...patch.experiments };
     if (patch.updateCheck !== undefined) globalConfig.updateCheck = patch.updateCheck;
+    if (patch.ampByDefault !== undefined) globalConfig.ampByDefault = patch.ampByDefault;
     for (const rkey of Object.keys(repoConfigs)) relayer(rkey);
     return globalPayload();
   },
@@ -1537,10 +1549,21 @@ export const mockApi = {
     return { thread: { id, isResolved, resolvedBy, viewerCanResolve, viewerCanUnresolve } };
   },
 
-  // The Amp integration: the fixture's PR names a thread in its commits.
+  // Amp: the fixture's PR names a thread in its commits. reviewer.mockAmpCli=missing: no amp CLI here.
   async ampStatus(_key: string): Promise<AmpStatus> {
     await delay(40);
-    return structuredClone(ampStatus);
+    let cli = true;
+    try {
+      cli = localStorage.getItem("reviewer.mockAmpCli") !== "missing";
+    } catch {
+      /* storage blocked: the CLI is there */
+    }
+    return structuredClone({ ...ampStatus, on: ampOverride ?? globalConfig.ampByDefault, override: ampOverride, cli });
+  },
+
+  async setAmp(key: string, on: boolean | null): Promise<AmpStatus> {
+    ampOverride = on;
+    return mockApi.ampStatus(key);
   },
 
   async sendToAmp(_key: string): Promise<AmpStatus> {
@@ -1549,7 +1572,7 @@ export const mockApi = {
     const pending = drafts.filter((d) => d.audience === "agent" && !d.pickedUp);
     for (const d of pending) d.pickedUp = { at, by: "Amp" };
     ampStatus = { ...ampStatus, sending: false, sentAt: at, sent: pending.length, error: undefined };
-    return structuredClone(ampStatus);
+    return mockApi.ampStatus(_key);
   },
 
   async listComments(_key: string): Promise<DraftComment[]> {

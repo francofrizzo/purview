@@ -50,7 +50,7 @@ import { FormatRow, FormattingToggle, SuggestButton, useComposerFormat, type Com
 import { EmojiPicker } from "./EmojiPicker";
 import { CommentCard, IconAction, type CommentActionError } from "./CommentCard";
 import { UiText } from "./UiText";
-import { AmpThreadLine } from "./experiments/AmpThread";
+import { AmpThreadLine } from "./AmpThread";
 
 /**
  * What the composer is pointed at. A file-level target carries no line and no

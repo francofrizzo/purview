@@ -1,15 +1,16 @@
 import { spawn } from "node:child_process";
-import { fetchPullCommitMessages, viewerLoginAsync, keyToString, readMeta, stateRoot, type PrKey } from "@reviewer/core";
+import { fetchPullCommitMessages, viewerLoginAsync, keyToString, readMeta, stateRoot, writeMeta, type PrKey } from "@reviewer/core";
 import { agentNotesNow } from "./agent-notes.js";
 import { authoredByYou } from "./comment-audience.js";
 import { commentEvents, markPickedUp, markWithdrawalsDelivered } from "./comments.js";
-import { experimentOn, readConfig } from "./config.js";
+import { readConfig } from "./config.js";
 import { headShaOf } from "./comment-sync.js";
 import { log, shortKey } from "./log.js";
 
 /**
- * The Amp integration (an experiment): notes for agents on a PR that names an
- * Amp thread go to that thread as they are saved, through the `amp` CLI. The
+ * Amp: notes for agents on a PR that names an Amp thread go to that thread as
+ * they are saved, through the `amp` CLI, while the PR's switch is on (Settings'
+ * `ampByDefault` until the reader flips it on the PR). The
  * thread runs where it lives, an Orb included, so it needs no way back to this
  * machine: Purview pushes, nothing pulls. One way only, for now.
  *
@@ -90,8 +91,22 @@ export async function ampThreadOf(key: PrKey, root = stateRoot()): Promise<AmpTh
   return ampThreadIn(description, cached.messages);
 }
 
+/** Whether this PR's notes go to its thread: its own switch, else Settings' default. */
+export function ampSwitch(key: PrKey, root = stateRoot()): { on: boolean; override: boolean | null } {
+  const override = readMeta(key, root).amp ?? null;
+  return { on: override ?? readConfig(root).ampByDefault, override };
+}
+
+/** Flip the PR's switch; null goes back to Settings' default. */
+export function setAmpSwitch(key: PrKey, on: boolean | null, root = stateRoot()): void {
+  const { amp: _drop, ...rest } = readMeta(key, root);
+  writeMeta(key, on === null ? rest : { ...rest, amp: on }, root);
+}
+
 /** Runs `amp` with `args`, `input` on stdin; rejects with what it said when it fails. */
 export type AmpRunner = (args: string[], input: string) => Promise<void>;
+
+const NOT_INSTALLED = "The amp CLI is not installed on this machine";
 
 const defaultRunner: AmpRunner = (args, input) =>
   new Promise((resolve, reject) => {
@@ -100,7 +115,7 @@ const defaultRunner: AmpRunner = (args, input) =>
     const timer = setTimeout(() => child.kill(), 60_000);
     child.stderr.on("data", (d) => (stderr += String(d)));
     child.on("error", (err) =>
-      reject(new Error((err as NodeJS.ErrnoException).code === "ENOENT" ? "The amp CLI is not installed on this machine" : err.message)),
+      reject(new Error((err as NodeJS.ErrnoException).code === "ENOENT" ? NOT_INSTALLED : err.message)),
     );
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -115,6 +130,21 @@ let runner: AmpRunner = defaultRunner;
 /** Swap how `amp` runs (tests). */
 export function setAmpRunner(next: AmpRunner | null): void {
   runner = next ?? defaultRunner;
+  cli = null;
+}
+
+/** Whether `amp` runs here: once found it stays found; a miss is asked again after a while, in case it was just installed. */
+let cli: { installed: boolean; at: number } | null = null;
+const CLI_RECHECK_MS = 30_000;
+
+export async function ampCliInstalled(): Promise<boolean> {
+  if (cli && (cli.installed || Date.now() - cli.at < CLI_RECHECK_MS)) return cli.installed;
+  const installed = await runner(["--version"], "").then(
+    () => true,
+    (err: Error) => err.message !== NOT_INSTALLED,
+  );
+  cli = { installed, at: Date.now() };
+  return installed;
 }
 
 /** What the PR shows about its Amp thread: which, and how the last send went. */
@@ -150,7 +180,7 @@ export function sendNotesToAmp(key: PrKey, root = stateRoot()): Promise<AmpStatu
     let thread: AmpThread | null = before?.thread ?? null;
     try {
       thread = await ampThreadOf(key, root);
-      if (!thread) return set(id, { thread: null, sending: false });
+      if (!thread || !ampSwitch(key, root).on) return set(id, { ...before, thread, sending: false });
       const { pending, withdrawn, markdown } = agentNotesNow(key, root);
       if (!markdown) return set(id, { ...before, thread, sending: false });
       set(id, { ...before, thread, sending: true });
@@ -179,13 +209,13 @@ export const AMP_SETTLE_MS = 4_000;
 
 /**
  * Send each PR's notes to its Amp thread a few seconds after they stop
- * changing, while the experiment is on. A change Purview makes itself (the
+ * changing, while the PR's switch is on. A change Purview makes itself (the
  * pickup mark) finds nothing pending and sends nothing.
  */
 export function startAmpDelivery(root = stateRoot(), settleMs = AMP_SETTLE_MS): () => void {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const onComments = ({ key }: { key: PrKey }) => {
-    if (!experimentOn("ampIntegration", root)) return;
+    if (!ampSwitch(key, root).on) return;
     const id = keyToString(key);
     clearTimeout(timers.get(id));
     const timer = setTimeout(() => {

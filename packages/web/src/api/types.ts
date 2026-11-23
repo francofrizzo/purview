@@ -819,6 +819,8 @@ export interface GlobalConfig {
   extraAuthors?: string[];
   /** ask origin once a day for a newer release and show it on the home page */
   updateCheck?: boolean;
+  /** your PRs that name an Amp thread send notes for agents to it, until switched per PR */
+  ampByDefault?: boolean;
   /** features being tried, all off by default (lib/experiments.ts). Absent on a server that predates them. */
   experiments?: Partial<Record<string, boolean>>;
   /** what this layer resolves to on its own — the end of the chain */
@@ -835,6 +837,7 @@ export interface GlobalConfigPatch {
   aiReviewers?: string[];
   extraAuthors?: string[];
   updateCheck?: boolean;
+  ampByDefault?: boolean;
   /** the experiments to change; the ones left out keep their value */
   experiments?: GlobalConfig["experiments"];
 }
@@ -1629,10 +1632,16 @@ export interface AmpThread {
   source: "description" | "commit" | "link";
 }
 
-/** GET /api/prs/:key/amp (the Amp integration experiment): the thread and how the last send went. */
+/** GET /api/prs/:key/amp: the thread, whether notes go to it, and how the last send went. */
 export interface AmpStatus {
   /** the reader's own PR: only those send to a thread */
   mine?: boolean;
+  /** whether this PR's notes go to the thread: its own switch, else Settings' default */
+  on?: boolean;
+  /** the PR's own switch; null follows Settings */
+  override?: boolean | null;
+  /** whether the amp CLI runs on the machine Purview runs on */
+  cli?: boolean;
   thread: AmpThread | null;
   sending: boolean;
   sentAt?: string;

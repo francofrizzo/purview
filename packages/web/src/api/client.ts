@@ -741,6 +741,11 @@ export const api = {
     return request<AmpStatus>(`/prs/${encodeKey(key)}/amp`);
   },
 
+  async setAmp(key: string, on: boolean | null): Promise<AmpStatus> {
+    if (MOCK) return mockApi.setAmp(key, on);
+    return post<AmpStatus>(`/prs/${encodeKey(key)}/amp`, { on });
+  },
+
   async sendToAmp(key: string): Promise<AmpStatus> {
     if (MOCK) return mockApi.sendToAmp(key);
     return request<AmpStatus>(`/prs/${encodeKey(key)}/amp/send`, { method: "POST" });

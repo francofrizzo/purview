@@ -26,6 +26,7 @@ import { AttentionChip, ChangedBadge, KindChip, Progress } from "../components/C
 import { Modal, useCloseModal } from "../components/Modal";
 import { Section, SettingsLayout, type SettingsNavGroup } from "../components/SettingsSections";
 import { CopyPathButton } from "../components/DiffPane";
+import { AMP_INSTALL_COMMAND } from "../components/AmpThread";
 import { UPDATE_COMMAND } from "../components/UpdateAvailable";
 import { WhatsNew } from "../components/WhatsNew";
 import { IconSettings } from "../components/icons";
@@ -77,6 +78,7 @@ const APP_SETTINGS_NAV: SettingsNavGroup[] = [
     items: [
       { id: "network", title: "Network access" },
       { id: "coding-agents", title: "Coding agents" },
+      { id: "amp", title: "Amp" },
       { id: "editor", title: "Editor" },
       // Only while there is something to try.
       ...(EXPERIMENTS.length ? [{ id: "experiments", title: "Experiments" }] : []),
@@ -234,6 +236,7 @@ export function SettingsModal() {
       <YourPrsSection />
       <NetworkSection />
       <CodingAgentsSection />
+      <AmpSection />
       <EditorSection />
       {EXPERIMENTS.length ? <ExperimentsSection /> : null}
       <AboutSection />
@@ -1312,6 +1315,37 @@ function CodingAgentsSection() {
         ) : null}
         <p style={{ color: "var(--fg-muted)" }}>
           CLI: <code>purview skill install</code> — installs into <code>~/.claude/skills</code>, <code>~/.codex/skills</code> and <code>~/.agents/skills</code>, whichever exist.
+        </p>
+      </div>
+    </Section>
+  );
+}
+
+/** Whether your PRs that name an Amp thread send their notes for agents to it, until switched on the PR. */
+function AmpSection() {
+  const config = useGlobalConfig();
+  const save = useSaveGlobalConfig();
+  return (
+    <Section
+      id="amp"
+      title="Amp"
+      hint="On your own PRs that name an Amp thread (Amp writes an Amp-Thread-ID: line on each commit it makes), notes for agents can go to that thread a few seconds after you save them, Orb threads included. The Amp chip in a PR's top bar turns it on or off for that PR."
+    >
+      <div className="flex flex-col gap-2 text-2xs">
+        <label className="flex items-center gap-2" style={{ color: "var(--fg-muted)" }}>
+          <input
+            type="checkbox"
+            data-testid="global-amp-default"
+            checked={config.data?.ampByDefault === true}
+            disabled={!config.data || save.isPending}
+            onChange={(e) => save.mutate({ ampByDefault: e.target.checked })}
+            style={{ accentColor: "var(--accent)" }}
+          />
+          Send notes to the PR's Amp thread by default
+        </label>
+        <p className="flex flex-wrap items-center gap-1.5" style={{ color: "var(--fg-muted)" }}>
+          Sent with the amp CLI, signed in on this machine. To install it: <code>{AMP_INSTALL_COMMAND}</code>
+          <CopyPathButton path={AMP_INSTALL_COMMAND} what="command" />
         </p>
       </div>
     </Section>

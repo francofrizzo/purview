@@ -785,6 +785,11 @@ export const MetaSchema = z.object({
    */
   commentAudience: z.enum(["github", "agent"]).optional(),
   /**
+   * The reader's switch for sending this PR's notes for agents to its Amp
+   * thread (server amp.ts). Absent, Settings' `ampByDefault` decides.
+   */
+  amp: z.boolean().optional(),
+  /**
    * A refresh landed work an analysis should account for (new hunks, reworked
    * units) but no automatic run started, and why. Persisted — not just
    * returned by the refresh — so the PR view can say so after a reload or from

@@ -3,13 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { keyToString, readMeta, setGhAsyncRunner, writeMeta } from "@reviewer/core";
-import { ampThreadIn, sendNotesToAmp, setAmpRunner, startAmpDelivery } from "../src/amp.js";
+import { ampCliInstalled, ampThreadIn, sendNotesToAmp, setAmpRunner, setAmpSwitch, startAmpDelivery } from "../src/amp.js";
 import { createApp } from "../src/app.js";
 import { addComment, readComments } from "../src/comments.js";
 import { writeConfig } from "../src/config.js";
 import { buildFixture, key } from "./fixtures.js";
 
-/** The `ampIntegration` experiment: a PR's notes for agents go to the Amp thread it names. */
+/** Amp: a PR's notes for agents go to the Amp thread it names, while its switch is on. */
 
 const T1 = "T-0a1b2c3d-1111-4222-8333-444455556666";
 const T2 = "T-9f8e7d6c-aaaa-4bbb-8ccc-ddddeeeeffff";
@@ -38,11 +38,12 @@ describe("sending notes", () => {
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-amp-"));
     buildFixture(root);
-    writeConfig({ experiments: { ampIntegration: true } } as never, root);
+    writeConfig({ ampByDefault: true }, root);
     sent = [];
     fail = null;
     commits = [];
     setAmpRunner(async (args, input) => {
+      if (args[0] === "--version") return;
       if (fail) throw new Error(fail);
       sent.push({ args, input });
     });
@@ -101,11 +102,11 @@ describe("sending notes", () => {
     expect(sent).toHaveLength(0);
 
     writeMeta(key, { ...readMeta(key, root), author: "amp-agent[bot]" }, root);
-    writeConfig({ experiments: { ampIntegration: true }, extraAuthors: ["amp-agent"] } as never, root);
+    writeConfig({ extraAuthors: ["amp-agent"] }, root);
     expect(await sendNotesToAmp(key, root)).toMatchObject({ thread: { id: T1 }, sent: 1 });
   });
 
-  it("sends a burst of saves as one message once they settle, only while the experiment is on", async () => {
+  it("sends a burst of saves as one message once they settle, only while the PR's switch is on", async () => {
     describeWith(`Amp-Thread-ID: ${T1}`);
     const stop = startAmpDelivery(root, 20);
     try {
@@ -115,16 +116,18 @@ describe("sending notes", () => {
       expect(sent).toHaveLength(1);
       expect(sent[0].input).toContain("2 notes.");
 
-      writeConfig({ experiments: { ampIntegration: false } } as never, root);
+      setAmpSwitch(key, false, root);
       note("three");
       await new Promise((r) => setTimeout(r, 120));
+      expect(sent).toHaveLength(1);
+      expect(await sendNotesToAmp(key, root)).toMatchObject({ thread: { id: T1 }, sent: 2 });
       expect(sent).toHaveLength(1);
     } finally {
       stop();
     }
   });
 
-  it("serves the thread and the last send to the app, and refuses while the experiment is off", async () => {
+  it("serves the thread, the switch and the last send to the app, and refuses a send while the switch is off", async () => {
     describeWith(`Amp-Thread-ID: ${T1}`);
     const app = createApp({ stateDir: root, webDist: path.join(root, "none") });
     const url = `/api/prs/${encodeURIComponent(keyToString(key))}/amp`;
@@ -132,10 +135,29 @@ describe("sending notes", () => {
     const sendResponse = await app.request(`${url}/send`, { method: "POST", headers: { Host: "localhost:4779" } });
     expect(sendResponse.status).toBe(200);
     const status = await (await app.request(url)).json();
-    expect(status).toMatchObject({ thread: { id: T1 }, sent: 1, sending: false });
+    expect(status).toMatchObject({ thread: { id: T1 }, on: true, override: null, cli: true, sent: 1, sending: false });
+
+    // The PR's own switch beats Settings' default, both ways; null goes back to it.
+    const flip = (on: boolean | null) =>
+      app.request(url, { method: "POST", headers: { Host: "localhost:4779", "content-type": "application/json" }, body: JSON.stringify({ on }) });
+    expect(await (await flip(false)).json()).toMatchObject({ on: false, override: false });
+    expect((await app.request(`${url}/send`, { method: "POST", headers: { Host: "localhost:4779" } })).status).toBe(409);
+    writeConfig({ ampByDefault: false }, root);
+    expect(await (await flip(true)).json()).toMatchObject({ on: true, override: true });
+    expect(await (await flip(null)).json()).toMatchObject({ on: false, override: null });
+
     writeMeta(key, { ...readMeta(key, root), author: "someone-else" }, root);
-    expect(await (await app.request(url)).json()).toEqual({ mine: false, sending: false, thread: null });
-    writeConfig({ experiments: { ampIntegration: false } } as never, root);
-    expect((await app.request(url)).status).toBe(404);
+    expect(await (await app.request(url)).json()).toEqual({ mine: false, on: false, sending: false, thread: null });
+  });
+
+  it("says when the amp CLI is missing, and finds it once it is installed", async () => {
+    let installed = false;
+    setAmpRunner(async () => {
+      if (!installed) throw new Error("The amp CLI is not installed on this machine");
+    });
+    expect(await ampCliInstalled()).toBe(false);
+    installed = true;
+    setAmpRunner(async () => {});
+    expect(await ampCliInstalled()).toBe(true);
   });
 });

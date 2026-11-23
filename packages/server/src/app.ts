@@ -103,7 +103,7 @@ import {
   setCommentAudience,
 } from "./comments.js";
 import { agentNotesNow, deliveredNote, waitForAgentNotes } from "./agent-notes.js";
-import { ampEligible, ampStatus, ampThreadOf, sendNotesToAmp } from "./amp.js";
+import { ampCliInstalled, ampEligible, ampStatus, ampSwitch, ampThreadOf, sendNotesToAmp, setAmpSwitch } from "./amp.js";
 import { headShaOf, recoverCommentNodeId, syncCommentsToGithub } from "./comment-sync.js";
 import {
   assertAttachmentRefsExist,
@@ -183,7 +183,7 @@ import {
 } from "./repo-config.js";
 import { agentView, checkAgentSelection, resolveAgent, resolveChatAgent } from "./repo-config.js";
 import { DEFAULT_HARNESS, getHarness, listedHarnessIds, registeredHarnessIds } from "./agent/registry.js";
-import { AnalysisLanguageSchema, EditorSelectionSchema, EXPERIMENT_IDS, experimentOn, generateLanToken, readConfig, writeConfig, type ReviewerConfig } from "./config.js";
+import { AnalysisLanguageSchema, EditorSelectionSchema, EXPERIMENT_IDS, generateLanToken, readConfig, writeConfig, type ReviewerConfig } from "./config.js";
 import { cachedCommitted, loadCommittedConfig } from "./team-config.js";
 import {
   findImportCandidates,
@@ -1439,24 +1439,35 @@ export function createApp(opts: AppOptions = {}): Hono {
     return c.json({ pending: pending.map((n) => deliveredNote(n)), withdrawn, markdown });
   });
 
-  // The Amp integration (an experiment; see amp.ts): which thread the PR's
-  // notes go to and how the last send went, and a send now (a retry).
-  app.get("/api/prs/:key/amp", async (c) => {
-    const key = keyParam(c);
-    if (!experimentOn("ampIntegration", root)) throw new HttpError(404, "experiment_off", "The Amp integration is off");
-    const status = ampStatus(key, root);
+  // Amp (see amp.ts): which thread the PR's notes go to, whether they go,
+  // whether the CLI is here and how the last send went; the PR's switch; and
+  // a send now (a retry, or notes saved while it was off).
+  const ampPayload = async (key: PrKey) => {
     // Someone else's PR names no thread of the reader's: there is nothing to show.
-    if (!(await ampEligible(key, root))) return c.json({ mine: false, sending: false, thread: null });
+    if (!(await ampEligible(key, root))) return { mine: false, on: false, sending: false, thread: null };
+    const status = ampStatus(key, root);
+    const base = { mine: true, ...ampSwitch(key, root), cli: await ampCliInstalled(), sending: false, ...status };
     try {
-      return c.json({ mine: true, sending: false, ...status, thread: await ampThreadOf(key, root) });
+      return { ...base, thread: await ampThreadOf(key, root) };
     } catch (err) {
-      return c.json({ mine: true, sending: false, ...status, thread: status?.thread ?? null, error: `Could not read the PR's commits: ${err instanceof Error ? err.message : String(err)}` });
+      return { ...base, thread: status?.thread ?? null, error: `Could not read the PR's commits: ${err instanceof Error ? err.message : String(err)}` };
     }
+  };
+
+  app.get("/api/prs/:key/amp", async (c) => c.json(await ampPayload(keyParam(c))));
+
+  app.post("/api/prs/:key/amp", loopbackOnly({ port }), async (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const parsed = z.object({ on: z.boolean().nullable() }).strict().safeParse(await readJsonBody(c));
+    if (!parsed.success) throw new HttpError(400, "invalid_body", parsed.error.issues[0].message);
+    setAmpSwitch(key, parsed.data.on, root);
+    return c.json(await ampPayload(key));
   });
 
   app.post("/api/prs/:key/amp/send", loopbackOnly({ port }), async (c) => {
     const key = keyParam(c);
-    if (!experimentOn("ampIntegration", root)) throw new HttpError(404, "experiment_off", "The Amp integration is off");
+    if (!ampSwitch(key, root).on) throw new HttpError(409, "amp_off", "Sending to Amp is off for this PR");
     return c.json(await sendNotesToAmp(key, root));
   });
 
@@ -2414,6 +2425,7 @@ export function createApp(opts: AppOptions = {}): Hono {
       editor: config.editor,
       editorConfirmed: config.editorConfirmed,
       updateCheck: config.updateCheck,
+      ampByDefault: config.ampByDefault,
       experiments: config.experiments,
       /** what this layer resolves to on its own — the end of the inheritance chain */
       effective: {
@@ -2446,6 +2458,8 @@ export function createApp(opts: AppOptions = {}): Hono {
       editor: EditorSelectionSchema.nullable().optional(),
       editorConfirmed: z.boolean().optional(),
       updateCheck: z.boolean().optional(),
+      /** whether your PRs that name an Amp thread send notes to it, until switched per PR */
+      ampByDefault: z.boolean().optional(),
       /** experiments to turn on or off; the ones left out keep their value */
       experiments: z.object(Object.fromEntries(EXPERIMENT_IDS.map((id) => [id, z.boolean().optional()]))).strict().optional(),
     })
@@ -2558,6 +2572,7 @@ export function createApp(opts: AppOptions = {}): Hono {
     if (body.editorConfirmed !== undefined) patch.editorConfirmed = body.editorConfirmed;
     if (body.extraAuthors !== undefined) patch.extraAuthors = dedupeLogins(body.extraAuthors);
     if (body.updateCheck !== undefined) patch.updateCheck = body.updateCheck;
+    if (body.ampByDefault !== undefined) patch.ampByDefault = body.ampByDefault;
     if (body.experiments !== undefined) {
       const current = readConfig(root).experiments;
       const changed = Object.fromEntries(Object.entries(body.experiments).filter(([, on]) => on !== undefined));

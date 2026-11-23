@@ -703,17 +703,26 @@ export function useSync(key: string): UseMutationResult<SyncResult, Error, void>
 }
 
 /**
- * The PR's Amp thread and its last send (the Amp integration experiment).
+ * The PR's Amp thread, its switch and its last send.
  * Re-read while a send runs, and whenever the notes change, since a save is
  * what sends them.
  */
-export function useAmpStatus(key: string, enabled: boolean) {
+export function useAmpStatus(key: string) {
   return useQuery<AmpStatus>({
     queryKey: qk.amp(key),
     queryFn: () => api.ampStatus(key),
-    enabled: Boolean(key) && enabled,
+    enabled: Boolean(key),
     retry: false,
     refetchInterval: (q) => (q.state.data?.sending ? 1_500 : 15_000),
+  });
+}
+
+/** Flip the PR's Amp switch; null goes back to Settings' default. */
+export function useSetAmp(key: string) {
+  const qc = useQueryClient();
+  return useMutation<AmpStatus, Error, boolean | null>({
+    mutationFn: (on) => api.setAmp(key, on),
+    onSuccess: (status) => qc.setQueryData(qk.amp(key), status),
   });
 }
 

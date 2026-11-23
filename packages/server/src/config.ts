@@ -54,7 +54,7 @@ export const AnalysisLanguageSchema = z
  * it on in Settings. One flag gates both what the analysis is asked to write
  * and what the app shows, so an experiment that is off costs nothing.
  */
-export const EXPERIMENT_IDS = ["architecture", "findingKinds", "ampIntegration"] as const;
+export const EXPERIMENT_IDS = ["architecture", "findingKinds"] as const;
 export type ExperimentId = (typeof EXPERIMENT_IDS)[number];
 export const ExperimentsSchema = z
   .object(Object.fromEntries(EXPERIMENT_IDS.map((id) => [id, z.boolean().default(false)])) as Record<ExperimentId, z.ZodDefault<z.ZodBoolean>>)
@@ -155,6 +155,11 @@ export const ConfigSchema = z.object({
    * updates.ts). The only thing it reveals to GitHub is that a checkout exists.
    */
   updateCheck: z.boolean().default(true),
+  /**
+   * Whether your own PRs that name an Amp thread send their notes for agents
+   * to it (see amp.ts) until you switch a PR on or off by itself.
+   */
+  ampByDefault: z.boolean().default(false),
   /** See `migrateHarnessDefault` in core. */
   agentsVersion: z.number().int().default(AGENT_SETTINGS_VERSION),
 });

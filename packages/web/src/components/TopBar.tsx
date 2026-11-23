@@ -15,7 +15,7 @@ import { formatRevisionSummary, revisionSummaryLines } from "../lib/revisionSumm
 import { stackedOnLink } from "../lib/stacked";
 import { CopyPathButton } from "./DiffPane";
 import { FloatingPanel } from "./FloatingPanel";
-import { AmpThreadChip } from "./experiments/AmpThread";
+import { AmpThreadChip } from "./AmpThread";
 import { useModalBackground } from "./Modal";
 import { OverflowMenu } from "./OverflowMenu";
 import {
