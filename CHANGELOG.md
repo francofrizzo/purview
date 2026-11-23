@@ -5,12 +5,12 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
-## Unreleased
+## 2026.11.23.1
 
-- **Findings on a diff line.** Hover a warning mark in the gutter to read its findings; click it to keep them open.
-- **Citing a finding in the chat.** The quote button on a finding, in the sidebar or the gutter popover, adds it to your next message.
+- **Findings on a diff line.** Hover a warning mark in the gutter to read it; click to keep it open.
+- **Citing a finding in the chat.** A finding's quote button adds it to your next message.
 - **Places under a finding.** Each warning lists the files and lines it cites; "+N places" shows the rest.
-- **Fix:** a warning mark no longer shows in a unit whose findings list is empty; another unit's warning on its code now lists there too.
+- **Fix:** a warning mark in a unit's diff always has its finding in that unit's list, even when another unit wrote it.
 - **Fix:** a long file name under a finding no longer runs past the sidebar.
 - **Fix:** copy-for-agent buttons no longer push the row around when clicked.
 
