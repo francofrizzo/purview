@@ -6,7 +6,8 @@ test("with the Amp integration on, the notes for agents name the Amp thread they
   await openPr(page);
   await openComments(page);
   const line = page.getByTestId("drawer-section-agent").getByTestId("amp-thread");
-  await expect(line).toContainText("Notes go to Amp thread");
+  await expect(line).toContainText("Notes go to");
+  await expect(line.getByRole("img", { name: "Amp" })).toBeVisible();
   await expect(line).toHaveAttribute("data-thread", "T-0a1b2c3d-1111-4222-8333-444455556666");
   await expect(line.getByRole("link")).toHaveAttribute("href", "https://ampcode.com/threads/T-0a1b2c3d-1111-4222-8333-444455556666");
 });

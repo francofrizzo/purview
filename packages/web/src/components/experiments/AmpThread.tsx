@@ -4,7 +4,7 @@ import { useAmpStatus, useSendToAmp } from "../../api/hooks";
 import { useExperiment } from "../../lib/experiments";
 import { formatCompactAge } from "../../lib/reviewRequest";
 import { FloatingPanel } from "../FloatingPanel";
-import { IconExternal, IconSparkles, IconSpinner } from "../icons";
+import { IconAmp, IconExternal, IconSpinner } from "../icons";
 import { UiText } from "../UiText";
 
 /**
@@ -89,7 +89,9 @@ export function AmpThreadLine({ prKey, pending }: { prKey: string; pending: numb
   }
   return (
     <p className="flex flex-wrap items-center gap-x-1.5 px-0.5 text-2xs" style={faint} data-testid="amp-thread" data-thread={s.thread.id}>
-      <UiText>Notes go to Amp thread</UiText>
+      <UiText>Notes go to</UiText>
+      <IconAmp height={11} className="translate-y-[2px]" aria-label="Amp" role="img" aria-hidden={false} />
+      <UiText>thread</UiText>
       <a
         href={s.thread.url}
         target="_blank"
@@ -107,7 +109,7 @@ export function AmpThreadLine({ prKey, pending }: { prKey: string; pending: numb
 }
 
 /**
- * The top bar's sign that the PR is linked to an Amp thread: "Amp", busy
+ * The top bar's sign that the PR is linked to an Amp thread: Amp's mark, busy
  * while a send runs and dotted when the last one failed. Hovering or pressing
  * it opens the thread's link, where it was named, and the last send.
  */
@@ -145,8 +147,8 @@ export function AmpThreadChip({ prKey }: { prKey: string }) {
         }}
         onClick={() => setOpen(true)}
       >
-        {sending ? <IconSpinner width={10} height={10} /> : <IconSparkles width={10} height={10} />}
-        <UiText>Amp</UiText>
+        {sending ? <IconSpinner width={10} height={10} /> : null}
+        <IconAmp height={11} className="translate-y-px" />
         {s.error ? <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--risk)" }} /> : null}
       </button>
       {open ? (
