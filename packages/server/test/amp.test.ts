@@ -46,7 +46,10 @@ describe("sending notes", () => {
       if (fail) throw new Error(fail);
       sent.push({ args, input });
     });
+    // The fixture's PR is the reader's own: they are "you" to GitHub, and its author.
+    writeMeta(key, { ...readMeta(key, root), author: "you" }, root);
     setGhAsyncRunner(async (args) => {
+      if (args[args.length - 1] === "user") return JSON.stringify({ login: "you" });
       if (args.some((a) => a.endsWith("/commits?per_page=100"))) return commits.map((m) => JSON.stringify(m)).join("\n") + "\n";
       throw new Error(`unexpected gh ${args.join(" ")}`);
     });
@@ -90,6 +93,18 @@ describe("sending notes", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("sends nothing on someone else's PR, even one that names a thread, but does on an agent account listed as yours", async () => {
+    describeWith(`Amp-Thread-ID: ${T1}`);
+    writeMeta(key, { ...readMeta(key, root), author: "someone-else" }, root);
+    note();
+    expect(await sendNotesToAmp(key, root)).toMatchObject({ thread: null });
+    expect(sent).toHaveLength(0);
+
+    writeMeta(key, { ...readMeta(key, root), author: "amp-agent[bot]" }, root);
+    writeConfig({ experiments: { ampIntegration: true }, extraAuthors: ["amp-agent"] } as never, root);
+    expect(await sendNotesToAmp(key, root)).toMatchObject({ thread: { id: T1 }, sent: 1 });
+  });
+
   it("sends a burst of saves as one message once they settle, only while the experiment is on", async () => {
     describeWith(`Amp-Thread-ID: ${T1}`);
     const stop = startAmpDelivery(root, 20);
@@ -118,6 +133,8 @@ describe("sending notes", () => {
     expect(sendResponse.status).toBe(200);
     const status = await (await app.request(url)).json();
     expect(status).toMatchObject({ thread: { id: T1 }, sent: 1, sending: false });
+    writeMeta(key, { ...readMeta(key, root), author: "someone-else" }, root);
+    expect(await (await app.request(url)).json()).toEqual({ mine: false, sending: false, thread: null });
     writeConfig({ experiments: { ampIntegration: false } } as never, root);
     expect((await app.request(url)).status).toBe(404);
   });

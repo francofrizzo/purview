@@ -34,8 +34,12 @@ function useAmp(prKey: string, pending?: number) {
   return { status: on ? status.data : undefined, send };
 }
 
-/** How the last send went: sending, failed (with a retry), when, or that saves send. */
-function SendState({ status: s, send }: { status: AmpStatus; send: ReturnType<typeof useSendToAmp> }) {
+/**
+ * How the last send went: sending, failed (with a retry), when, or that saves
+ * send. Notes waiting (saved before the integration was on, or still
+ * settling) can go now.
+ */
+function SendState({ status: s, send, pending = 0 }: { status: AmpStatus; send: ReturnType<typeof useSendToAmp>; pending?: number }) {
   if (s.sending || send.isPending) {
     return (
       <span className="inline-flex items-center gap-1">
@@ -56,6 +60,13 @@ function SendState({ status: s, send }: { status: AmpStatus; send: ReturnType<ty
       </>
     );
   }
+  if (pending > 0) {
+    return (
+      <button type="button" className="btn" data-testid="amp-send-now" onClick={() => send.mutate()}>
+        <UiText>{`send ${pending} now`}</UiText>
+      </button>
+    );
+  }
   if (s.sentAt) {
     const age = formatCompactAge(Math.max(0, Date.now() - Date.parse(s.sentAt)));
     const notes = s.sent === undefined ? "" : ` ${s.sent} ${s.sent === 1 ? "note" : "notes"}`;
@@ -67,7 +78,7 @@ function SendState({ status: s, send }: { status: AmpStatus; send: ReturnType<ty
 /** Over the drawer's notes for agents: the thread they go to, and the last send. */
 export function AmpThreadLine({ prKey, pending }: { prKey: string; pending: number }) {
   const { status: s, send } = useAmp(prKey, pending);
-  if (!s) return null;
+  if (!s?.mine) return null;
   const faint = { color: "var(--fg-faint)" };
   if (!s.thread) {
     return (
@@ -90,7 +101,7 @@ export function AmpThreadLine({ prKey, pending }: { prKey: string; pending: numb
         {s.thread.id.slice(0, 10)}
       </a>
       <span aria-hidden>·</span>
-      <SendState status={s} send={send} />
+      <SendState status={s} send={send} pending={pending} />
     </p>
   );
 }

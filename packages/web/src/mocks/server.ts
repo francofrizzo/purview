@@ -809,6 +809,7 @@ function importCandidatesFor(rkey: string, sources: ImportSource[]): ImportCandi
 }
 
 let ampStatus: AmpStatus = {
+  mine: true,
   thread: { id: "T-0a1b2c3d-1111-4222-8333-444455556666", url: "https://ampcode.com/threads/T-0a1b2c3d-1111-4222-8333-444455556666", source: "commit" },
   sending: false,
 };

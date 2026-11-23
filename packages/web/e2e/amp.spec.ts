@@ -11,6 +11,18 @@ test("with the Amp integration on, the notes for agents name the Amp thread they
   await expect(line.getByRole("link")).toHaveAttribute("href", "https://ampcode.com/threads/T-0a1b2c3d-1111-4222-8333-444455556666");
 });
 
+test("a note waiting for an agent goes to the thread with send now, and shows it went to Amp", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "ampIntegration"));
+  await openPr(page);
+  await openComments(page);
+  // A GitHub draft moved to the notes for agents waits to be picked up.
+  await page.getByTestId("move-draft-1").click();
+  const agent = page.getByTestId("drawer-section-agent");
+  await agent.getByTestId("amp-send-now").click();
+  await expect(agent.getByTestId("amp-thread")).toContainText(/sent 1 note just now/);
+  await expect(agent.getByTestId("comment-card-draft-1")).toContainText("Picked up by Amp");
+});
+
 test("with the Amp integration on, the top bar says the PR is linked to an Amp thread and opens it", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "ampIntegration"));
   await openPr(page);

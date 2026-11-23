@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { fetchPullCommitMessages, keyToString, readMeta, stateRoot, type PrKey } from "@reviewer/core";
+import { fetchPullCommitMessages, viewerLoginAsync, keyToString, readMeta, stateRoot, type PrKey } from "@reviewer/core";
 import { agentNotesNow } from "./agent-notes.js";
+import { authoredByYou } from "./comment-audience.js";
 import { commentEvents, markPickedUp, markWithdrawalsDelivered } from "./comments.js";
-import { experimentOn } from "./config.js";
+import { experimentOn, readConfig } from "./config.js";
 import { headShaOf } from "./comment-sync.js";
 import { log, shortKey } from "./log.js";
 
@@ -15,6 +16,10 @@ import { log, shortKey } from "./log.js";
  * A PR names its thread the way Amp already does: an `Amp-Thread-ID:` trailer
  * (Amp writes one on every commit it makes) or a link to the thread in the
  * description. See `ampThreadIn` for the order.
+ *
+ * Only on the reader's own PRs (theirs, or an agent account they listed as
+ * theirs): someone else's PR names someone else's thread, which is not the
+ * reader's to steer, and Amp keeps other people's threads read-only anyway.
  */
 
 /** The name a delivered note says it was picked up by. */
@@ -60,8 +65,17 @@ export function ampThreadIn(description: string, commitMessages: string[]): AmpT
 /** Commit messages by PR and head commit: they only change when the head does. */
 const commitCache = new Map<string, { head: string; messages: string[] }>();
 
-/** The thread this PR names, reading its commits from GitHub once per head commit. */
+/** Whether the PR is the reader's own: only those send to a thread. A listed account answers without asking GitHub who the reader is. */
+export async function ampEligible(key: PrKey, root = stateRoot()): Promise<boolean> {
+  const { author } = readMeta(key, root);
+  const extra = readConfig(root).extraAuthors;
+  if (authoredByYou(author, null, extra)) return true;
+  return authoredByYou(author, await viewerLoginAsync(key.host, root).catch(() => null), extra);
+}
+
+/** The thread this PR names, reading its commits from GitHub once per head commit; none on someone else's PR. */
 export async function ampThreadOf(key: PrKey, root = stateRoot()): Promise<AmpThread | null> {
+  if (!(await ampEligible(key, root))) return null;
   const meta = readMeta(key, root);
   const description = meta.body ?? "";
   const stated = trailerIn(description);

@@ -1631,6 +1631,8 @@ export interface AmpThread {
 
 /** GET /api/prs/:key/amp (the Amp integration experiment): the thread and how the last send went. */
 export interface AmpStatus {
+  /** the reader's own PR: only those send to a thread */
+  mine?: boolean;
   thread: AmpThread | null;
   sending: boolean;
   sentAt?: string;

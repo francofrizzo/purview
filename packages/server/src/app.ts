@@ -103,7 +103,7 @@ import {
   setCommentAudience,
 } from "./comments.js";
 import { agentNotesNow, deliveredNote, waitForAgentNotes } from "./agent-notes.js";
-import { ampStatus, ampThreadOf, sendNotesToAmp } from "./amp.js";
+import { ampEligible, ampStatus, ampThreadOf, sendNotesToAmp } from "./amp.js";
 import { headShaOf, recoverCommentNodeId, syncCommentsToGithub } from "./comment-sync.js";
 import {
   assertAttachmentRefsExist,
@@ -1445,10 +1445,12 @@ export function createApp(opts: AppOptions = {}): Hono {
     const key = keyParam(c);
     if (!experimentOn("ampIntegration", root)) throw new HttpError(404, "experiment_off", "The Amp integration is off");
     const status = ampStatus(key, root);
+    // Someone else's PR names no thread of the reader's: there is nothing to show.
+    if (!(await ampEligible(key, root))) return c.json({ mine: false, sending: false, thread: null });
     try {
-      return c.json({ sending: false, ...status, thread: await ampThreadOf(key, root) });
+      return c.json({ mine: true, sending: false, ...status, thread: await ampThreadOf(key, root) });
     } catch (err) {
-      return c.json({ sending: false, ...status, thread: status?.thread ?? null, error: `Could not read the PR's commits: ${err instanceof Error ? err.message : String(err)}` });
+      return c.json({ mine: true, sending: false, ...status, thread: status?.thread ?? null, error: `Could not read the PR's commits: ${err instanceof Error ? err.message : String(err)}` });
     }
   });
 
