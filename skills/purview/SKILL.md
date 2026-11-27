@@ -1,6 +1,6 @@
 ---
 name: purview
-description: Operate the user's running Purview instance (the local PR review tool) over its HTTP API. Use this whenever the user mentions Purview, asks to track, add, list, refresh, archive, delete or re-analyze a pull request in it, asks what Purview's analysis says about a PR, or asks for the review units, risks or findings Purview found, or asks you to read a PR's comments and GitHub threads or leave draft comments on it. Also use it when the user asks you to "add this PR to purview", "start an analysis", "check if the analysis finished", or "what does Purview think of #123", even without naming the API.
+description: Operate the user's running Purview instance (the local PR review tool) over its HTTP API. Use this whenever the user mentions Purview, asks to track, add, list, refresh, archive, tag (group), delete or re-analyze a pull request in it, asks what Purview's analysis says about a PR, or asks for the review units, risks or findings Purview found, or asks you to read a PR's comments and GitHub threads or leave draft comments on it. Also use it when the user asks you to "add this PR to purview", "start an analysis", "check if the analysis finished", or "what does Purview think of #123", even without naming the API.
 ---
 
 # Purview
@@ -61,6 +61,8 @@ key() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]
 | Show one PR | `GET $P/prs/<key>` |
 | Refresh from GitHub | `POST $P/prs/<key>/refresh` |
 | Archive or unarchive | `POST $P/prs/<key>/archive` with `{"archived": true|false}` |
+| Tag a PR (groups it on the list) | `POST $P/prs/<key>/tag` with `{"tag": "billing"}`; `null` clears it, `"stack": true` tags its whole stack |
+| Rename a tag on every PR | `POST $P/tags/rename` with `{"from": "billing", "to": "payments"}` |
 | Delete (stop tracking, drop its local state) | `DELETE $P/prs/<key>` |
 | Start an analysis | `POST $P/prs/<key>/analyze`, body `{"fresh": true}` to start over |
 | Analysis status | `GET $P/prs/<key>/analysis-job` |
@@ -133,6 +135,12 @@ server refuses anything already pushed or submitted. Tell the user which drafts 
 changed and that they are waiting in Purview for them to read and send; nothing
 reaches GitHub until they do.
 
+**Tags.** A tag is how the reader groups PRs on Purview's list: one per PR, lowercase,
+1–24 characters, so setting a new one replaces the old. Each list item carries it as
+`meta.tag`. Tag, retag or clear only the PRs the user names, or the ones a grouping
+they described picks out ("tag the billing PRs"); say which PRs got which tag. Reuse an
+existing tag from the list when one fits rather than coining a near-duplicate.
+
 **Progress and status.** The list item's `progress.hunks` is `{viewed, total}`, how
 much the reader has read; an analysis job's `status` is `queued`, `running`, `done`, `failed` or
 `cancelled`, with `progress` text while running and `error` when failed. When the user
@@ -158,6 +166,11 @@ offer the Purview window's link.
 `GET /api/prs`, then a short table: `owner/repo#n`, title, `state`, viewed/total,
 and whether an analysis is running. Archived ones go last or are left out unless
 asked.
+
+**"Group my billing PRs under a tag"**
+`GET /api/prs`, pick the PRs whose repo or title is about billing, then
+`POST /api/prs/<key>/tag` with `{"tag": "billing"}` for each. Reply with the PRs
+tagged and any that already had another tag (now replaced).
 
 **"Add https://github.com/acme/billing/pull/482 to purview"**
 `POST /api/prs` with the URL. Reply with the key, whether it was created or was
