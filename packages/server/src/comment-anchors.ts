@@ -108,7 +108,9 @@ export async function reanchorComments(key: PrKey, root: string, checkout: { pat
     }
   }
   if (failed.length) log.warn("review", "Comment anchors using hunk fallback", { reason: [...reasons].join("; "), comments: failed.length });
-  for (const c of failed) {
+  // Without a checkout nothing could be mapped, moved code or not: marking every
+  // pushed comment outdated would be noise, so only a failed Git step marks them.
+  for (const c of "error" in checkout ? [] : failed) {
     // A submitted comment keeps its revision, and the thread shows where GitHub
     // anchors it now. A pushed one has no thread yet: outdated, not a stale line.
     if (c.status === "pushed" || (c.status === "submitted" && !c.githubThreadId && c.githubCommentId === undefined)) {

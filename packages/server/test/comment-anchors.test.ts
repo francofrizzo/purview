@@ -161,3 +161,11 @@ it("never leaves an unmappable pushed or submitted comment on a stale line", asy
  expect(thread.outdated).toBeUndefined();
  expect(orphan).toMatchObject({revision:2,outdated:{line:3,revision:1}});
 });
+it("leaves pushed comments as they were when there is no checkout to map them with", async () => {
+ const c=setup();
+ writeComments(key,[{...c,id:"pushed",status:"pushed",githubCommentId:7}],root);
+ await reanchorComments(key,root,{error:"no checkout"},unreachable);
+ const [pushed]=readComments(key,root);
+ expect(pushed).toMatchObject({revision:1,line:3});
+ expect(pushed.outdated).toBeUndefined();
+});
