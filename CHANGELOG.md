@@ -9,6 +9,7 @@ app, not for git: say what changed in the review, not which file moved.
 
 - **Notes to Amp threads.** On your own PRs that name an Amp thread, the Amp chip in the top bar sends your notes for agents there as you save them. Turn it on per PR from the chip, or for every PR in Settings → Amp.
 - **Tags from your coding agent.** Ask your agent to tag or group PRs, and the Purview skill sets the tags you see on the list.
+- **Fix:** comments you already submitted or pushed no longer sit on the wrong lines after new commits land on the PR.
 
 ## 2026.11.23.1
 

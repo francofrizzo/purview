@@ -157,12 +157,15 @@ export function buildThreadGroups({
   threads = [],
   filters = DEFAULT_THREAD_FILTERS,
   inDiff,
+  currentRevision,
 }: {
   comments: DraftComment[];
   threads?: RemoteThread[];
   filters?: ThreadFilters;
   /** is this line in the diff? A thread on one that is not goes to its file's block. */
   inDiff?: (file: string, line: number, side: "LEFT" | "RIGHT") => boolean;
+  /** the PR's revision in force: a thread whose Purview root was not mapped to it shows where GitHub has it */
+  currentRevision?: number;
 }): ThreadGroups {
   const byLine = new Map<string, DisplayThread[]>();
   const byFile = new Map<string, DisplayThread[]>();
@@ -200,7 +203,10 @@ export function buildThreadGroups({
       if (c.inReplyTo === t.id && take(c)) items.push({ kind: "local", comment: c });
     }
     const localRoot = items[0]?.kind === "local" ? items[0].comment : undefined;
-    const display = localRoot && !localRoot.inReplyTo ? { ...t, path: localRoot.file, line: localRoot.line, startLine: localRoot.startLine ?? null, isOutdated: !!localRoot.outdated } : t;
+    // The Purview root's line is the code's line only once the server mapped it
+    // to this revision; until then GitHub's own anchor (or outdated) is the truth.
+    const mapped = localRoot && (currentRevision === undefined || localRoot.revision >= currentRevision);
+    const display = localRoot && mapped && !localRoot.inReplyTo ? { ...t, path: localRoot.file, line: localRoot.line, startLine: localRoot.startLine ?? null, isOutdated: !!localRoot.outdated } : t;
     remoteThreads.push({
       key: t.id,
       remote: display,

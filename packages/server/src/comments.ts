@@ -1095,14 +1095,15 @@ export interface DraftCommentMove {
  *
  * Best-effort by construction: any read failure (missing files.json for an
  * intermediate revision, etc.) just makes that revision unavailable to search,
- * never throws.
+ * never throws. `only` limits it to those comment ids (the ones Git could
+ * not map).
  */
-export function reanchorDraftComments(key: PrKey, root = stateRoot()): DraftCommentMove[] {
+export function reanchorDraftComments(key: PrKey, root = stateRoot(), only?: ReadonlySet<string>): DraftCommentMove[] {
   const comments = readComments(key, root);
   // Replies are anchored by their thread, not by a line (see `inReplyTo`).
   // Both audiences: a fresh anchor helps the agent bundle as much as a push.
   const drafts = comments.filter(
-    (c) => c.status === "draft" && c.subjectType === "line" && !c.inReplyTo && !c.outdated,
+    (c) => c.status === "draft" && c.subjectType === "line" && !c.inReplyTo && !c.outdated && (!only || only.has(c.id)),
   );
   if (drafts.length === 0) return [];
 

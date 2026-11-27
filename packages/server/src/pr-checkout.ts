@@ -147,10 +147,14 @@ function realpath(p: string): string {
  */
 async function matchingRemote(repo: string, key: PrKey): Promise<string | undefined> {
   const res = await gitAsync(["-C", repo, "remote", "-v"], repo);
-  if (!res.ok) return undefined;
+  return res.ok ? pickRemote(res.out, key) : undefined;
+}
+
+/** `matchingRemote`'s choice, read from `git remote -v` output. */
+export function pickRemote(remotes: string, key: PrKey): string | undefined {
   const expected = `${key.owner}/${key.repo}`.toLowerCase();
   const names: string[] = [];
-  for (const line of res.out.split("\n")) {
+  for (const line of remotes.split("\n")) {
     const m = line.match(/^(\S+)\s+(\S+)\s+\(fetch\)$/);
     if (m && ownerRepoFromRemote(m[2]) === expected && !names.includes(m[1])) names.push(m[1]);
   }

@@ -848,6 +848,7 @@ export function PrView() {
         threads: remoteThreads,
         filters: threadFilters.filters,
         inDiff: detail ? (file, line, side) => isLineInDiff(detail.files, file, line, side) : undefined,
+        currentRevision: detail ? detail.state.currentRevision ?? detail.state.revision : undefined,
       }),
     [drafts, remoteThreads, threadFilters.filters, detail],
   );

@@ -119,6 +119,19 @@ describe("buildThreadGroups", () => {
     expect(g.byLine.get(A3)![0].items[0]).toMatchObject({ kind: "local" });
   });
 
+  it("places a thread at its Purview root's line only once that line was mapped to the current revision", () => {
+    const t = thread({ id: "T_m", line: 8, comments: [rc({ databaseId: 66, isMine: true })] });
+    const mapped = local({ status: "submitted", githubCommentId: 66, githubThreadId: "T_m", revision: 2, line: 5 });
+    const atLocal = buildThreadGroups({ comments: [mapped], threads: [t], currentRevision: 2 });
+    expect(atLocal.byLine.has(lineAnchor("src/a.ts", 5, "RIGHT"))).toBe(true);
+    const stale = { ...mapped, revision: 1, line: 3 };
+    const atGithub = buildThreadGroups({ comments: [stale], threads: [t], currentRevision: 2 });
+    expect([...atGithub.byLine.keys()]).toEqual([lineAnchor("src/a.ts", 8, "RIGHT")]);
+    const gone = buildThreadGroups({ comments: [stale], threads: [{ ...t, line: null, isOutdated: true }], currentRevision: 2 });
+    expect(gone.byLine.size).toBe(0);
+    expect(gone.byFile.get("src/a.ts")![0].placement).toBe("outdated");
+  });
+
   it("takes the thread a Purview comment started as its root even without an id match", () => {
     const mine = local({ status: "submitted", githubThreadId: "T_s" });
     const t = thread({ id: "T_s", comments: [rc({ isMine: true }), rc({ login: "jkim" })] });

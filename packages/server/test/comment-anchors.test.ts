@@ -112,3 +112,52 @@ it("maps LEFT comments through a changed diff base", async () => {
  expect(pairs[0]).toEqual(expect.arrayContaining(["mb1","mb3"]));
  expect(readComments(key,root)[0]).toMatchObject({line:5,revision:3});
 });
+const remotes = "origin\tgit@github.com:acme/widgets.git (fetch)\norigin\tgit@github.com:acme/widgets.git (push)\n";
+it("fetches an old head missing from the checkout by SHA, then maps", async () => {
+ const c=setup(); writeComments(key,[c],root);
+ let fetched: string[] | undefined;
+ await reanchorComments(key,root,{path:"/stub"},async (repo,args)=> {
+  if(args[0]==="cat-file" && args[2]==="head1^{commit}" && !fetched) throw Error("missing object");
+  if(args[0]==="remote") return remotes;
+  if(args[0]==="fetch") { fetched=args; return ""; }
+  return git(repo,args);
+ });
+ expect(fetched).toEqual(["fetch","--no-tags","--quiet","--no-write-fetch-head","origin","head1"]);
+ expect(readComments(key,root)[0]).toMatchObject({line:5,revision:2});
+});
+function third() {
+ const patch = "diff --git a/src/foo.ts b/src/foo.ts\n--- a/src/foo.ts\n+++ b/src/foo.ts\n@@ -1 +1 @@\n-old\n+newer\n";
+ const files = parseDiff(patch);
+ writeRevision(key,3,patch,files,{baseSha:"base1",headSha:"head3",mergeBase:"mb1"},root);
+ appendEvents(key,[{type:"revision-added",revision:3,baseSha:"base1",headSha:"head3",mergeBase:"mb1",baseOnly:false,files:toRevisionFiles(files)}],root);
+}
+const unreachable: GitRunner = async (repo,args) => {
+ if(args[0]==="cat-file" && args[2]==="head1^{commit}") throw Error("missing object");
+ if(args[0]==="remote") return remotes;
+ if(args[0]==="fetch") throw Error("not our ref");
+ return git(repo,args);
+};
+it("maps the comments it can when one revision's head cannot be had", async () => {
+ const c=setup(); third();
+ writeComments(key,[c,{...c,id:"later",revision:2}],root);
+ await reanchorComments(key,root,{path:"/stub"},unreachable);
+ const [lost,later]=readComments(key,root);
+ expect(later).toMatchObject({line:5,revision:3});
+ expect(lost).toMatchObject({line:3,revision:1});
+ expect(lost.outdated).toBeUndefined();
+});
+it("never leaves an unmappable pushed or submitted comment on a stale line", async () => {
+ const c=setup();
+ writeComments(key,[
+  {...c,id:"pushed",status:"pushed",githubCommentId:7},
+  {...c,id:"thread",status:"submitted",submittedAt:"2026-01-01",githubCommentId:8,githubThreadId:"T_1"},
+  {...c,id:"orphan",status:"submitted",submittedAt:"2026-01-01"},
+ ],root);
+ await reanchorComments(key,root,{path:"/stub"},unreachable);
+ const [pushed,thread,orphan]=readComments(key,root);
+ expect(pushed).toMatchObject({revision:2,outdated:{line:3,revision:1}});
+ // Its revision stays behind, so the thread shows GitHub's position for it.
+ expect(thread).toMatchObject({revision:1,line:3});
+ expect(thread.outdated).toBeUndefined();
+ expect(orphan).toMatchObject({revision:2,outdated:{line:3,revision:1}});
+});
