@@ -114,7 +114,7 @@ describe("sending notes", () => {
       note("two");
       await new Promise((r) => setTimeout(r, 120));
       expect(sent).toHaveLength(1);
-      expect(sent[0].input).toContain("2 notes.");
+      expect(sent[0].input).toContain("2 comments.");
 
       setAmpSwitch(key, false, root);
       note("three");

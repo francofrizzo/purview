@@ -225,6 +225,7 @@ const globalConfig: {
   extraAuthors: string[];
   updateCheck: boolean;
   ampByDefault: boolean;
+  agentGithubDrafts: boolean;
   experiments: NonNullable<GlobalConfig["experiments"]>;
 } = {
   analysisAgent: null,
@@ -245,6 +246,7 @@ const globalConfig: {
       return false;
     }
   })(),
+  agentGithubDrafts: false,
   // reviewer.mockExperiments: a comma list of experiments that start on.
   experiments: (() => {
     try {
@@ -1057,6 +1059,7 @@ export const mockApi = {
     if (patch.experiments !== undefined) globalConfig.experiments = { ...globalConfig.experiments, ...patch.experiments };
     if (patch.updateCheck !== undefined) globalConfig.updateCheck = patch.updateCheck;
     if (patch.ampByDefault !== undefined) globalConfig.ampByDefault = patch.ampByDefault;
+    if (patch.agentGithubDrafts !== undefined) globalConfig.agentGithubDrafts = patch.agentGithubDrafts;
     for (const rkey of Object.keys(repoConfigs)) relayer(rkey);
     return globalPayload();
   },

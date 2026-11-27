@@ -285,9 +285,10 @@ export function CommentCard({
         </span>
       </header>
       {notice}
-      {forAgent && comment.pickedUp ? (
-        <div className="text-[11px]" style={{ color: "var(--fg-muted)" }} data-tip={formatFullTimestamp(comment.pickedUp.at)}>
-          <UiText>Picked up by</UiText> {comment.pickedUp.by} · <UiText>{(() => {
+      {/* A GitHub draft goes to agents too when Settings says so: it was seen, not picked up. */}
+      {comment.pickedUp && (forAgent || comment.status === "draft") ? (
+        <div className="text-[11px]" style={{ color: "var(--fg-muted)" }} data-tip={formatFullTimestamp(comment.pickedUp.at)} data-testid="comment-picked-up">
+          <UiText>{forAgent ? "Picked up by" : "Seen by"}</UiText> {comment.pickedUp.by} · <UiText>{(() => {
             const age = formatCompactAge(Math.max(0, Date.now() - Date.parse(comment.pickedUp.at)));
             return age === "just now" ? age : `${age} ago`;
           })()}</UiText>

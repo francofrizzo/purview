@@ -1292,6 +1292,8 @@ function LoginListField({
 
 function CodingAgentsSection() {
   const manifest = useSkillManifest();
+  const config = useGlobalConfig();
+  const save = useSaveGlobalConfig();
   return (
     <Section
       id="coding-agents"
@@ -1316,6 +1318,17 @@ function CodingAgentsSection() {
         <p style={{ color: "var(--fg-muted)" }}>
           CLI: <code>purview skill install</code> — installs into <code>~/.claude/skills</code>, <code>~/.codex/skills</code> and <code>~/.agents/skills</code>, whichever exist.
         </p>
+        <label className="flex items-center gap-2" style={{ color: "var(--fg-muted)" }}>
+          <input
+            type="checkbox"
+            data-testid="global-agent-github-drafts"
+            checked={config.data?.agentGithubDrafts === true}
+            disabled={!config.data || save.isPending}
+            onChange={(e) => save.mutate({ agentGithubDrafts: e.target.checked })}
+            style={{ accentColor: "var(--accent)" }}
+          />
+          Also send GitHub drafts — agents picking up your notes get your GitHub review drafts too, each labelled as one
+        </label>
       </div>
     </Section>
   );

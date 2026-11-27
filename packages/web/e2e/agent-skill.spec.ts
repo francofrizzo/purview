@@ -15,3 +15,12 @@ test("Coding agents offers a selectable install prompt and copies it", async ({ 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await prompt.inputValue());
   await expect(section).toContainText("purview skill install");
 });
+
+test("Coding agents can also send GitHub drafts to agents, off until turned on", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByTestId("settings-nav-coding-agents").click();
+  const box = page.getByTestId("global-agent-github-drafts");
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
+});

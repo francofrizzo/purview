@@ -148,8 +148,11 @@ hasLocalConfig, watchReviews, watchOwn }] }`.
 
 `GET /api/prs/<key>/agent-notes` returns `{pending: Note[], withdrawn: Withdrawal[], markdown: string}`.
 This is a read-only peek at what the next pickup would deliver, without marking it.
-Nothing pending means empty arrays and empty markdown. GitHub-audience comments are
-excluded.
+Nothing pending means empty arrays and empty markdown. GitHub review drafts are
+excluded unless the reader turned on Settings → Coding agents → "Also send GitHub
+drafts"; then they come too, with `audience: "github"` (notes for agents have
+`audience: "agent"`), and the markdown labels each comment "Note for you." or
+"GitHub review draft: …". Purview says what each comment is, never what to do with it.
 
 `POST /api/prs/<key>/agent-notes/pickup` takes `{"agent":"<your name>","wait":30}`.
 `wait` is optional (default 0 seconds, capped at 30). It waits until there is
@@ -163,16 +166,14 @@ A `Note` is a Comment plus `kind`:
 
 - `"new"`: a note you have not seen.
 - `"edited"`: the reviewer changed a note you already picked up. `previousBody` is
-  the text you were handed before; `body` replaces it. Act on the new text only,
-  and revise what you did for the old one where they differ.
+  the text you were handed before; `body` replaces it.
 
 A `Withdrawal` is `{id, reason, file, subjectType, line?, startLine?, side?,
 inReplyTo?, body}`: a note you picked up that the reviewer deleted
 (`reason: "deleted"`) or moved to their GitHub review (`"moved-to-github"`). `body`
-is the text you had. Stop acting on it, and undo what you changed for it unless
-the change still stands on its own. The markdown says the same: an edit reads
-"Edited: replaces the note on `file:line` you picked up earlier. It said:" with the
-old and new text, a withdrawal "Withdrawn: ignore the note on `file:line`".
+is the text you had. The markdown says the same: an edit reads
+"Edited: replaces the comment on `file:line` you picked up earlier. It said:" with the
+old and new text, a withdrawal "Withdrawn: the note on `file:line` you picked up earlier".
 
 Each edit and withdrawal is delivered once. A delivered note carries
 `pickedUp: {at, by, body}`, the time, your name and the text you received. Changes

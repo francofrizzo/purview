@@ -1168,6 +1168,7 @@ describe("/api/config", () => {
       editorConfirmed: false,
       updateCheck: true,
       ampByDefault: false,
+      agentGithubDrafts: false,
       experiments: { architecture: false, findingKinds: false },
       effective: {
         // Medium is the harness's default now, not a value every config.json pins.

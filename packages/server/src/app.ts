@@ -2426,6 +2426,7 @@ export function createApp(opts: AppOptions = {}): Hono {
       editorConfirmed: config.editorConfirmed,
       updateCheck: config.updateCheck,
       ampByDefault: config.ampByDefault,
+      agentGithubDrafts: config.agentGithubDrafts,
       experiments: config.experiments,
       /** what this layer resolves to on its own — the end of the inheritance chain */
       effective: {
@@ -2460,6 +2461,8 @@ export function createApp(opts: AppOptions = {}): Hono {
       updateCheck: z.boolean().optional(),
       /** whether your PRs that name an Amp thread send notes to it, until switched per PR */
       ampByDefault: z.boolean().optional(),
+      /** hand coding agents your GitHub review drafts too, labelled, along with notes for agents */
+      agentGithubDrafts: z.boolean().optional(),
       /** experiments to turn on or off; the ones left out keep their value */
       experiments: z.object(Object.fromEntries(EXPERIMENT_IDS.map((id) => [id, z.boolean().optional()]))).strict().optional(),
     })
@@ -2573,6 +2576,7 @@ export function createApp(opts: AppOptions = {}): Hono {
     if (body.extraAuthors !== undefined) patch.extraAuthors = dedupeLogins(body.extraAuthors);
     if (body.updateCheck !== undefined) patch.updateCheck = body.updateCheck;
     if (body.ampByDefault !== undefined) patch.ampByDefault = body.ampByDefault;
+    if (body.agentGithubDrafts !== undefined) patch.agentGithubDrafts = body.agentGithubDrafts;
     if (body.experiments !== undefined) {
       const current = readConfig(root).experiments;
       const changed = Object.fromEntries(Object.entries(body.experiments).filter(([, on]) => on !== undefined));

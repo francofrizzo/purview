@@ -7,6 +7,7 @@ import { createApp } from "../src/app.js";
 import { formatAgentNotes } from "../src/agent-notes.js";
 import { addComment, commentEvents, deleteComment, markPickedUp, pendingAgentNotes, readComments, readDeletedComments, restoreDeletedComment, setCommentAudience, undoCommentEdit, updateCommentBody, writeComments, type Comment } from "../src/comments.js";
 import { runNotesCommand } from "../src/notes-command.js";
+import { writeConfig } from "../src/config.js";
 import { buildFixture, key } from "./fixtures.js";
 
 let root: string;
@@ -32,11 +33,12 @@ it("formats ranges, side-specific context, file notes, replies and missing ancho
   expect(md).toContain("# Notes from the reviewer — acme/widgets#7 (revision 1)");
   const withCommit = formatAgentNotes([parent], { meta: readMeta(key, root), revision: 1, headSha: "1a2b3c4d5e6f7a8b9c0d", files: readFilesJson(key, 1, root).files });
   expect(withCommit).toContain("# Notes from the reviewer — acme/widgets#7 (revision 1, commit 1a2b3c4d5e6f)");
-  expect(md).toContain("5 notes.");
-  expect(md).toContain("## 1. src/foo.ts:1-2\n\n```ts\nline1\nnew2\nline3\n```");
-  expect(md).toContain("> Please fix\n> this\n\n### reply\n\n> Reply\n> words\n\n## 2.");
+  expect(md).toContain("5 comments. Each one names the file and line, says what it is and quotes the reviewer.");
+  expect(md).not.toContain("Act on");
+  expect(md).toContain("## 1. src/foo.ts:1-2\n\nNote for you.\n\n```ts\nline1\nnew2\nline3\n```");
+  expect(md).toContain("> Please fix\n> this\n\n### reply\n\nNote for you.\n\n> Reply\n> words\n\n## 2.");
   expect(md).toContain("```ts\nline1\nold2\nline3\n```");
-  expect(md).toContain("z.json (file)\n\n> Whole file");
+  expect(md).toContain("z.json (file)\n\nNote for you.\n\n> Whole file");
   expect(md).toContain("(line no longer in current diff)");
   expect(format([])).toBe("");
 });
@@ -48,6 +50,23 @@ it("sorts pending notes by file, file-level then line, excluding github and pick
   const delivered = add();
   markPickedUp(key, [delivered.id], "Codex", root);
   expect(pendingAgentNotes(readComments(key, root)).map((n) => n.id)).toEqual([file.id, line.id]);
+});
+
+it("with Settings' GitHub drafts on, hands over the GitHub review's drafts too, each labelled, and marks them seen once", async () => {
+  add();
+  const draft = add({ audience: "github", line: 3, body: "Rename this" });
+  expect((await (await app.request(url)).json()).pending).toHaveLength(1);
+  writeConfig({ agentGithubDrafts: true }, root);
+  const result = await (await pickup()).json();
+  expect(result.notes.map((n: Comment) => n.audience)).toEqual(["agent", "github"]);
+  expect(result.markdown).toContain("2 comments. Each one names the file and line, says what it is (a note for you, or a draft of the reviewer's GitHub review) and quotes the reviewer.");
+  expect(result.markdown).toContain("Note for you.");
+  expect(result.markdown).toContain("GitHub review draft: the reviewer will post it on the PR.\n\n```ts");
+  expect(readComments(key, root).find((c) => c.id === draft.id)?.pickedUp?.by).toBe("Codex");
+  expect((await (await pickup()).json()).notes).toEqual([]);
+  // An edit hands it over again; a pushed or submitted one is no longer a draft.
+  updateCommentBody(key, draft.id, "Rename this, please", root);
+  expect((await (await pickup()).json()).notes.map((n: Comment) => n.body)).toEqual(["Rename this, please"]);
 });
 
 it("peek never marks; pickup marks once; an edit is redelivered, a move to GitHub withdrawn", async () => {
@@ -82,8 +101,8 @@ it("an edit after pickup is delivered once, as an edit, quoting what the agent w
   expect(peek.pending[0]).not.toHaveProperty("previousPickup");
   const result = await (await pickup()).json();
   expect(result.notes).toEqual([expect.objectContaining({ kind: "edited", previousBody: "Please fix\nthis", body: "Fix it like this" })]);
-  expect(result.markdown).toContain("1 of them edit a note you picked up earlier");
-  expect(result.markdown).toContain("Edited: replaces the note on `src/foo.ts:2` you picked up earlier. It said:\n\n> Please fix\n> this\n\nIt now says:\n\n> Fix it like this");
+  expect(result.markdown).toContain("1 of them edit a comment you picked up earlier: the new text replaces the old one.");
+  expect(result.markdown).toContain("Edited: replaces the comment on `src/foo.ts:2` you picked up earlier. It said:\n\n> Please fix\n> this\n\nIt now says:\n\n> Fix it like this");
   expect(readComments(key, root)[0]).toMatchObject({ pickedUp: { body: "Fix it like this" } });
   expect(readComments(key, root)[0].previousPickup).toBeUndefined();
   expect((await (await pickup()).json()).notes).toEqual([]);
@@ -120,7 +139,7 @@ it("a delete after pickup is withdrawn once; restoring it afterwards delivers it
   expect(result.notes).toEqual([]);
   expect(result.withdrawn).toEqual([{ id: note.id, reason: "deleted", file: "src/foo.ts", subjectType: "line", line: 2, side: "RIGHT", body: "Please fix\nthis" }]);
   expect(result.markdown).toContain("1 withdrawn:");
-  expect(result.markdown).toContain("## 1. Withdrawn: src/foo.ts:2\n\nWithdrawn: ignore the note on `src/foo.ts:2` you picked up earlier (the reviewer deleted it). It said:\n\n> Please fix\n> this");
+  expect(result.markdown).toContain("## 1. Withdrawn: src/foo.ts:2\n\nWithdrawn: the note on `src/foo.ts:2` you picked up earlier (the reviewer deleted it). It said:\n\n> Please fix\n> this");
   expect(readDeletedComments(key, root)[0].withdrawnAt).toBeDefined();
   expect(await (await pickup()).json()).toMatchObject({ notes: [], withdrawn: [], markdown: "" });
   restoreDeletedComment(key, note.id, root);

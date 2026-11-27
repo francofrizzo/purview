@@ -160,6 +160,11 @@ export const ConfigSchema = z.object({
    * to it (see amp.ts) until you switch a PR on or off by itself.
    */
   ampByDefault: z.boolean().default(false),
+  /**
+   * Hand coding agents your GitHub review drafts too, labelled as such, along
+   * with your notes for agents (pickup and Amp). Off: agents get notes only.
+   */
+  agentGithubDrafts: z.boolean().default(false),
   /** See `migrateHarnessDefault` in core. */
   agentsVersion: z.number().int().default(AGENT_SETTINGS_VERSION),
 });

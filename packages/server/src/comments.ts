@@ -1202,8 +1202,10 @@ export function unanchoredDraftLineComments(key: PrKey, root = stateRoot()): Com
   return drafts.filter((c) => c.outdated || !anchoringHunkOf(currentFiles, c));
 }
 
-export function pendingAgentNotes(comments: Comment[]): Comment[] {
-  return comments.filter((c) => c.audience === "agent" && !c.pickedUp).sort((a, b) =>
+/** Notes for agents not yet picked up; with `githubDrafts`, the GitHub review's drafts too. */
+export function pendingAgentNotes(comments: Comment[], { githubDrafts = false } = {}): Comment[] {
+  const pending = (c: Comment) => !c.pickedUp && (c.audience === "agent" || (githubDrafts && c.status === "draft"));
+  return comments.filter(pending).sort((a, b) =>
     a.file.localeCompare(b.file) ||
     Number(a.subjectType !== "file") - Number(b.subjectType !== "file") ||
     (a.line ?? 0) - (b.line ?? 0) || (a.side ?? "").localeCompare(b.side ?? ""));
@@ -1214,7 +1216,7 @@ export function markPickedUp(key: PrKey, ids: string[], by: string, root = state
   const at = new Date().toISOString();
   const notes: Comment[] = [];
   const comments = readComments(key, root).map((c) => {
-    if (c.audience !== "agent" || c.pickedUp || !selected.has(c.id)) return c;
+    if (c.pickedUp || !selected.has(c.id)) return c;
     const { previousPickup: _previous, ...rest } = c;
     const note = { ...rest, pickedUp: PickedUpSchema.parse({ at, by, body: c.body }) };
     notes.push(note);
