@@ -5,6 +5,11 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## 2026.12.14.3
+
+- **Fix:** Codex installed with npm works without setting PURVIEW_CODEX_BIN.
+- **Fix:** a Codex analysis's stats show how long it took and how many turns it ran, instead of 0.0 min.
+
 ## 2026.12.14.2
 
 - **Codex as an agent.** Settings → Models offers Codex (experimental) beside Claude Code for analyses and the chat. It needs native Codex, logged in once for Purview.
