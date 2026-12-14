@@ -5,7 +5,7 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
-## Unreleased
+## 2026.12.14.1
 
 - **Notes to Amp threads.** On your own PRs that name an Amp thread, the Amp chip in the top bar sends your notes for agents there as you save them. Turn it on per PR from the chip, or for every PR in Settings → Amp.
 - **Tags from your coding agent.** Ask your agent to tag or group PRs, and the Purview skill sets the tags you see on the list.
