@@ -15,12 +15,6 @@ import {
   readDeletedComments,
   writeComments,
 } from "../src/comments.js";
-import { chatChildEnv } from "../src/chat-session.js";
-import { setClaudeSpawner } from "../src/agent/claude-code/index.js";
-import type { ChildProcessLike } from "../src/agent/process-runner.js";
-import { getHarness } from "../src/agent/registry.js";
-import { analysisToolFlags, chatToolFlags } from "./claude-policies.js";
-import { cliCommand } from "../src/skill-paths.js";
 import { buildFixture, key } from "./fixtures.js";
 import { fakeGh, type FakeGh } from "./fake-gh.js";
 
@@ -299,50 +293,9 @@ describe("deleted drafts (trash)", () => {
   });
 });
 
-/* --------------------------------------------------------- permissions */
+/* ---------------------------------------------------------------- port */
 
-describe("tool permissions", () => {
-  it("lets the chat run `comment` and keeps the analysis run off it", () => {
-    const cmd = cliCommand();
-    expect(chatToolFlags().allowedTools).toContain(`Bash(${cmd} comment:*)`);
-    expect(chatToolFlags().disallowedTools).not.toContain(`Bash(${cmd} comment:*)`);
-    const analysis = analysisToolFlags(path.join(root, "scratch"));
-    expect(analysis.disallowedTools).toContain(`Bash(${cmd} comment:*)`);
-    expect(analysis.allowedTools).not.toContain(`Bash(${cmd} comment:*)`);
-  });
-
-  it("marks the chat child as the chat actor and points it at this server", async () => {
-    expect(chatChildEnv(5123)).toEqual({ PURVIEW_ACTOR: "chat", PURVIEW_PORT: "5123" });
-
-    let seen: { cwd: string; env?: Record<string, string> } | undefined;
-    setClaudeSpawner((_argv, opts) => {
-      seen = opts;
-      return {
-        stdout: null,
-        stderr: null,
-        stdin: null,
-        kill: () => true,
-        on(event: string, listener: (arg: never) => void) {
-          if (event === "exit") setTimeout(() => (listener as (c: number) => void)(0), 0);
-          return this;
-        },
-      } as unknown as ChildProcessLike;
-    });
-    try {
-      const run = getHarness("claude-code").run({
-        task: { kind: "chat", reviewerCommands: [] },
-        prompt: "hi",
-        cwd: root,
-        model: "sonnet",
-        environment: chatChildEnv(5123),
-      });
-      for await (const _ of run.events) void _;
-    } finally {
-      setClaudeSpawner(null);
-    }
-    expect(seen?.env).toEqual({ PURVIEW_ACTOR: "chat", PURVIEW_PORT: "5123" });
-  });
-
+describe("CLI port", () => {
   it("the CLI's default port is the server's", () => {
     expect(DEFAULT_SERVER_PORT).toBe(DEFAULT_PORT);
   });

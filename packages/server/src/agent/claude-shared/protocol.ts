@@ -8,12 +8,10 @@ import type { AgentAction, AgentEvent, AgentUsage } from "../types.js";
 export interface ClaudeArgs {
   /** appended to Claude Code's own system prompt (keeps its tool instructions intact) */
   systemPrompt?: string;
-  /** extra readable roots beyond cwd */
-  addDirs?: string[];
   /**
    * `--permission-mode`. Without it the run inherits the user's own
    * `permissions.defaultMode` (e.g. `auto`, where a classifier approves
-   * commands no allow rule names) — see permissions.ts.
+   * calls no allow rule names).
    */
   permissionMode?: "default" | "dontAsk" | "acceptEdits" | "plan";
   /**
@@ -26,7 +24,6 @@ export interface ClaudeArgs {
   /** built-in tool surface (`--tools`); [] disables all tools */
   tools?: string[];
   allowedTools?: string[];
-  disallowedTools?: string[];
   /** start a fresh session with this id (must be a uuid) */
   sessionId?: string;
   /** resume an existing session instead of starting one */
@@ -41,35 +38,20 @@ export interface ClaudeArgs {
 /** Everything except the prompt (which never enters argv anyway). */
 export function buildArgv(opts: ClaudeArgs): string[] {
   const argv = ["-p", "--output-format", "stream-json", "--verbose"];
-  // Customizations (plugins/MCP/hooks/CLAUDE.md) are irrelevant to these runs
-  // and would widen the tool surface with whatever the user happens to have
-  // installed, so both are switched off rather than trusted.
-  argv.push("--safe-mode", "--strict-mcp-config");
+  // MCP servers from the user's own config would widen the tool surface with
+  // whatever they happen to have installed; only the run's own config counts.
+  argv.push("--strict-mcp-config");
   if (opts.partialMessages) argv.push("--include-partial-messages");
   if (opts.model) argv.push("--model", opts.model);
   if (opts.effort) argv.push("--effort", opts.effort);
   if (opts.permissionMode) argv.push("--permission-mode", opts.permissionMode);
   if (opts.systemPrompt) argv.push("--append-system-prompt", opts.systemPrompt);
   if (opts.stableSystemPrompt) argv.push("--exclude-dynamic-system-prompt-sections");
-  for (const dir of opts.addDirs ?? []) argv.push("--add-dir", dir);
   if (opts.tools) argv.push("--tools", opts.tools.join(","));
   if (opts.allowedTools?.length) argv.push("--allowedTools", ...opts.allowedTools);
-  if (opts.disallowedTools?.length) argv.push("--disallowedTools", ...opts.disallowedTools);
   if (opts.resumeSessionId) argv.push("--resume", opts.resumeSessionId);
   else if (opts.sessionId) argv.push("--session-id", opts.sessionId);
   return argv;
-}
-
-/** argv with the system prompt body elided — safe and useful to log. */
-export function loggableArgv(argv: string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    out.push(argv[i]);
-    if (argv[i] === "--append-system-prompt" || argv[i] === "--system-prompt") {
-      out.push(`<${argv[++i]?.length ?? 0} chars>`);
-    }
-  }
-  return out;
 }
 
 /* ------------------------------------------------------- stream-json shapes */

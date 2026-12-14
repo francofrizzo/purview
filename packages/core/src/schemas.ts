@@ -815,9 +815,10 @@ export type Meta = z.infer<typeof MetaSchema>;
 /* ------------------------------------------------------- repo-level config */
 
 /**
- * The harness every record written before harness ids existed belongs to:
- * old `*Model`/`*Effort` settings, chat sessions and analysis runs were all
- * Claude Code's.
+ * Claude Code on its own native tools, the harness every record written
+ * before harness ids existed belongs to: old `*Model`/`*Effort` settings,
+ * chat sessions and analysis runs were all its. It was removed (see
+ * `AGENT_SETTINGS_VERSION`); records keep naming it as history.
  */
 export const LEGACY_HARNESS = "claude-code";
 
@@ -890,12 +891,13 @@ export function migrateAgentFields(raw: unknown): unknown {
 /**
  * What the harness ids in a settings file mean. A file without it was written
  * while Claude Code's own tools were the only harness, so its "claude-code"
- * was never a choice: from version 2 Claude Code runs on Purview's tools
- * (`claude-shared`) and the old harness is "Claude Code (Legacy)", picked on
- * purpose. Every file written since carries the version, so a pick of Legacy
- * stays put.
+ * was never a choice, and version 2 read it as the new default, Claude Code on
+ * Purview's tools (`claude-shared`), while a pick of "Claude Code (Legacy)"
+ * made since stayed put. Version 3 removed Legacy: every "claude-code" below
+ * it reads as `claude-shared`, with its model and effort (the two share their
+ * model ids).
  */
-export const AGENT_SETTINGS_VERSION = 2;
+export const AGENT_SETTINGS_VERSION = 3;
 const DEFAULT_CLAUDE_HARNESS = "claude-shared";
 
 export function migrateHarnessDefault(raw: unknown, fields = ["analysisAgent", "chatAgent"]): unknown {
@@ -996,7 +998,7 @@ export const TeamConfigSchema = z
     architectureDocs: z.array(z.string().min(1).max(200)).max(8).optional(),
     /** Generated-file patterns the team shares; the local ones take precedence (generated.ts). */
     generated: GeneratedPatternsSchema.optional(),
-    /** See `migrateHarnessDefault`: a team pins Legacy by also writing 2 here. */
+    /** See `migrateHarnessDefault`. */
     agentsVersion: z.number().int().optional(),
   })
   .transform(({ autoAnalyze, analysisAgent, chatAgent, analysisModel, chatModel, analysisEffort, architectureDocs, generated, agentsVersion }) => {
@@ -1061,7 +1063,7 @@ const AnalysisRunInfoFields = z.object({
    * an analysis and is analyzed again.
    */
   kind: z.enum(["initial", "refresh", "rerun", "fresh"]).optional(),
-  /** the agent harness that ran it (e.g. "claude-code") */
+  /** the agent harness that ran it (e.g. "claude-shared") */
   harness: z.string().optional(),
   /** the harness's own version, as it reported it */
   harnessVersion: z.string().optional(),

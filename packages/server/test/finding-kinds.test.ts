@@ -5,7 +5,6 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-schema-compat.js";
 import { loadState, setGhRunner } from "@reviewer/core";
-import { analysisPrompt } from "../src/analysis.js";
 import { reviewRunPrompt } from "../src/agent/review-tools/prompts.js";
 import { createReviewOperations } from "../src/agent/review-tools/operations.js";
 import { writeConfig } from "../src/config.js";
@@ -38,7 +37,7 @@ afterEach(() => {
 
 const checkoutOf = () => ({ path: checkout, resolvedWorktree: false });
 const request = (): AgentRunRequest => ({
-  task: { kind: "analysis", scratchDir: root, reviewerCommands: [] },
+  task: { kind: "analysis" },
   review: { root, key, revision: 1, checkout, analysisMode: "initial" },
   cwd: checkout, prompt: "review", model: "test",
 });
@@ -51,7 +50,6 @@ const shown = (name: string) => {
 describe("with the experiment off", () => {
   it("no prompt asks for kinds, and set_analysis shows findings without one", () => {
     for (const incremental of [false, true]) {
-      expect(analysisPrompt(key, root, { incremental, checkout: checkoutOf() })).not.toContain("FINDING KINDS");
       expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).not.toContain("FINDING KINDS");
     }
     const schema = shown("set_analysis");
@@ -63,12 +61,11 @@ describe("with the experiment off", () => {
 describe("with the experiment on", () => {
   beforeEach(() => writeConfig({ experiments: { findingKinds: true } }, root));
 
-  it("both flows ask for a kind on every warning, only with a checkout", () => {
+  it("the run is asked for a kind on every warning, only with a checkout", () => {
     for (const incremental of [false, true]) {
-      expect(analysisPrompt(key, root, { incremental, checkout: checkoutOf() })).toContain("FINDING KINDS: give every warning a `kind`.");
-      expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).toContain("FINDING KINDS");
+      expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).toContain("FINDING KINDS: give every warning a `kind`.");
     }
-    expect(analysisPrompt(key, root, { incremental: false })).not.toContain("FINDING KINDS");
+    expect(reviewRunPrompt(key, root, { resolvedWorktree: false }, false)).not.toContain("FINDING KINDS");
   });
 
   it("set_analysis shows the kinds and saves one", async () => {

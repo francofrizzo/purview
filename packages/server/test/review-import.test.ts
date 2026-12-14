@@ -20,6 +20,7 @@ import {
 import { readMeta } from "@reviewer/core";
 import { analysisIdle, cancelAnalysis } from "../src/analysis.js";
 import { fakeClaude, type FakeClaude } from "./fake-claude.js";
+import { SKILL_SOURCE } from "./fixtures.js";
 
 const repo: RepoKey = { host: "github.com", owner: "acme", repo: "widgets" };
 
@@ -95,7 +96,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-review-import-"));
   process.env.PURVIEW_SKILL_DIR = path.join(root, "skills");
   process.env.PURVIEW_CLI_PATH = path.join(root, "cli.js");
-  fs.mkdirSync(process.env.PURVIEW_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.PURVIEW_SKILL_DIR, { recursive: true });
   claude = fakeClaude();
   claude.install();
 });

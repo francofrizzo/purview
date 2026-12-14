@@ -530,7 +530,7 @@ export interface AnalysisMetrics {
   /** what the run was (see server's AnalysisRunInfoSchema); absent on older runs */
   run?: {
     kind?: "initial" | "refresh" | "rerun" | "fresh";
-    /** the agent harness that ran it; the server fills in "claude-code" for older runs */
+    /** the agent harness that ran it; the server fills in "claude-code" (since removed) for older runs */
     harness?: string;
     harnessVersion?: string;
     sessionId?: string;

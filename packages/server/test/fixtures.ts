@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import {
   appendEvent,
   appendEvents,
@@ -7,6 +8,12 @@ import {
   writeRevision,
   type PrKey,
 } from "@reviewer/core";
+
+/**
+ * The skill directory's files (RUBRIC.md, WRITING.md) that every run's
+ * instructions inline: copy them into a test's own skill dir.
+ */
+export const SKILL_SOURCE = fileURLToPath(new URL("../../../skills/pr-review", import.meta.url));
 
 export const key: PrKey = {
   host: "github.com",

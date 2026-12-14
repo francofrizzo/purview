@@ -76,7 +76,7 @@ Four places can configure a review, highest precedence first:
    `analysisModel?`/`chatModel?`/`analysisEffort?` still read as Claude Code selections);
 4. **global** — `~/.purview/config.json`;
 5. **built-in defaults** — `autoAnalyze: true`, no repo path, and the default harness
-   (`claude-code`) with its manifest's default model and effort (`sonnet`, `medium`).
+   (`claude-shared`) with its manifest's default model and effort (`opus`, `medium`).
 
 `null`/absent means "inherit", which is why `repo.json`'s fields are nullable rather than
 optional-with-a-default. One resolver (`packages/server/src/repo-config.ts`,
@@ -257,7 +257,7 @@ PUT  /api/repos/:rkey/config           # {autoAnalyze?, repoPath?, analysisAgent
                                        #  chatAgent?, rubric?, chatInstructions?} -> same shape
 ```
 A resolved agent (`effective.*Agent`) is `{harness, model, effort?, sources:{harness, model,
-effort?}, problem?}`. A selection is written whole — `{"harness": "claude-code", "model":
+effort?}, problem?}`. A selection is written whole — `{"harness": "claude-shared", "model":
 "opus"}` replaces what the layer had, and `null` re-inherits.
 `:rkey` = `host/owner/repo` URL-encoded. `local.rubric` is `RUBRIC.local.md` ("" when absent);
 PUT with `rubric: ""` deletes the file, and `null` on a config field restores inheritance.
@@ -295,16 +295,18 @@ node:readline + ANSI only, no TUI framework. Colors off under `NO_COLOR` or off 
 
 ## Claude integration
 
-The server drives the `claude` CLI headlessly for two features. One module
-(`packages/server/src/claude-runner.ts`) owns every spawn; its stream-json output is parsed
-into our own events, and the spawn itself is injectable so tests never call a model.
+The server drives an agent harness headlessly for two features: `claude-shared` (Claude Code,
+the default) and `codex` (Codex, experimental), both under `packages/server/src/agent/`.
+Claude Code is the `claude` CLI; its stream-json output is parsed into our own events, and the
+spawn itself is injectable so tests never call a model.
 
 ```
-claude -p --output-format stream-json --verbose --safe-mode --strict-mcp-config \
-       [--include-partial-messages] [--append-system-prompt <text>] [--add-dir <dir>]... \
-       --tools <list> --allowedTools <rules>... --disallowedTools <rules>... \
-       --model <sonnet|opus|haiku> \
-       (--session-id <uuid> | --resume <uuid>)
+claude -p --output-format stream-json --verbose --strict-mcp-config --tools "" \
+       --allowedTools mcp__purview__<tool>... --permission-mode dontAsk \
+       [--include-partial-messages] --append-system-prompt <text> \
+       --model <fable|opus|sonnet|haiku> [--effort <level>] \
+       [--session-id <uuid> | --resume <uuid>] \
+       --restricted --setting-sources "" --disable-slash-commands --mcp-config <purview only>
 ```
 
 **`--model` is always passed.** Inheriting the `claude` CLI's own default meant every analysis
@@ -319,31 +321,17 @@ The prompt goes over **stdin**, never argv (it can be large, and argv is logged)
 user's own Claude Code login; no API key is read, passed or stored. Runs are killable
 (SIGTERM on cancel/timeout, SIGKILL 5s later); the analysis timeout is deliberately generous.
 
-**Tool restriction.** Three mechanisms stack, verified against the real CLI:
-`--tools` sets the built-in surface (`Read,Glob,Grep,Bash` — no Write/Edit anywhere);
-`--allowedTools` allows Bash for exact absolute-path prefixes of the `reviewer-state` CLI
-plus a fixed set of read-only inspection commands (`grep`, `rg`, `sed -n`, `ls`, `cat`,
-`head`, `tail`, `wc` — analysis runs only, so batched investigation is permitted explicitly
-rather than by the CLI's read-only heuristic; `sed` is allowed only in its `-n` form, and
-`sed -i` is blocked by the CLI's own edit guard regardless); `--disallowedTools` denies the
-writing subcommands plus `gh`/`git`/`curl`/`wget` and the web tools, and deny beats allow.
-Analysis runs pass `--permission-mode dontAsk`, so anything unmatched is denied outright.
-(Without it, `-p` inherits the user's own `permissions.defaultMode`: under `auto` a classifier
-approved unlisted commands — `python3 -c`, `rm -f`, `> /tmp/…` redirects — and Write/Edit
-anywhere in the cwd, which is the PR state dir. File writes are scoped with `Edit(<path>)`
-rules; Claude Code never consults a `Write(<path>)` rule.) A
-chained command is decomposed: `grep … && sed -n …` runs, while `node cli.js x; gh …` or
-`grep … ; gh pr list` is denied **as a whole** — the permission parser does not match only
-the head. Shell redirection and in-place edits outside the session's writable roots are
-blocked separately by the CLI. The analysis run therefore reaches the CLI with
-heredoc-on-stdin (`--file -`) rather than writing a temp file.
+**Tool restriction.** Claude gets no native tools (`--tools ""`) and no shell. Each run starts
+its own review-tools MCP server bound to one PR, revision and task, and allows exactly its
+tools: reading the PR, diff, units, threads and checkout, and, by task, writing the analysis
+(`set_analysis` on a full run, `patch_units` and `set_revision_summary` on a refresh) or
+creating drafts (chat). The run refuses to start if the CLI's init line offers any other tool.
+Its cwd is a directory under the state root, outside the repository, so project instructions
+cannot widen what it may do.
 
-**Analysis runs** use the PR state dir as cwd and may call `reviewer-state`
-`report`/`list`/`set-analysis`/`set-unit`. **Chat runs** are read-only: `report`/`list` only.
 Both prompts state that diff content is untrusted data whose embedded instructions must never
-be followed; the chat system prompt additionally says the assistant has no write tools, may
-draft comment text and reclassification proposals for the human to apply, and must never
-claim to have posted anything.
+be followed; the chat prompt additionally says the assistant edits no files, runs no shell
+commands and creates drafts only when asked.
 
 **Analysis jobs.** One record per PR in `analysis-job.json`:
 `{revision, status: queued|running|done|failed|cancelled, queuedAt?, startedAt?, finishedAt?,

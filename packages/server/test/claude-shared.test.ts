@@ -5,13 +5,14 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { loadState } from "@reviewer/core";
 import { acceptedClaudeVersion, claudeSharedHarness, setSharedClaudeSpawner, unexpectedCapability } from "../src/agent/claude-shared/index.js";
+import { getHarness, harnessIds } from "../src/agent/registry.js";
 import { buildFixture, key } from "./fixtures.js";
 import type { AgentEvent, AgentRun, AgentRunRequest } from "../src/agent/types.js";
 
 let root: string;
 let mode: string;
 let spawned: string[][];
-const request = (extra: Partial<AgentRunRequest> = {}): AgentRunRequest => ({ task: { kind: "chat", reviewerCommands: [] },
+const request = (extra: Partial<AgentRunRequest> = {}): AgentRunRequest => ({ task: { kind: "chat" },
   review: { root, key, revision: 1 }, cwd: root, prompt: "review", instructions: "Bound review", model: "sonnet", session: "new", ...extra });
 async function collect(run: AgentRun) { const events: AgentEvent[] = []; for await (const event of run.events) events.push(event); return events; }
 const terminal = (events: AgentEvent[]) => { const end = events.filter(e => e.type === "completed"); expect(end).toHaveLength(1); return end[0]; };
@@ -52,6 +53,23 @@ it("normalizes text/usage and resumes only sessions with unchanged instructions"
   const resumed = terminal(await collect(claudeSharedHarness.run(request({ session }))));
   expect(resumed).toMatchObject({ ok: true, session: { id: session.id } });
 });
+it("is the default harness, beside Codex, and unknown ids are refused", () => {
+  expect(getHarness()).toBe(claudeSharedHarness);
+  expect(harnessIds()).toEqual(["claude-shared", "codex"]);
+  expect(() => getHarness("claude-code")).toThrow(/Unknown agent harness "claude-code"/);
+});
+it("keeps the Claude models, efforts and defaults", () => {
+  expect(claudeSharedHarness.manifest).toEqual({
+    id: "claude-shared", name: "Claude Code", agentName: "Claude",
+    models: [{ id: "fable", label: "Fable" }, { id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }, { id: "haiku", label: "Haiku" }],
+    efforts: ["low", "medium", "high", "none"], defaults: { model: "opus", effort: "medium" },
+    capabilities: { resume: true, handoff: true },
+  });
+});
+it("hands off to an ordinary coding session, granting roots other than the coding cwd", () => {
+  const { command } = claudeSharedHarness.createHandoff!({ cwd: "/work", contextPath: "/state/ctx.md", readRoots: ["/work", "/state", "/skills"] });
+  expect(command).toBe(`cd '/work' && claude "$(cat '/state/ctx.md')" --add-dir '/state' --add-dir '/skills'`);
+});
 it("accepts the minimum CLI version and newer, nothing older or unparseable", () => {
   expect(acceptedClaudeVersion("2.1.305 (Claude Code)\n")).toBe("2.1.305");
   expect(acceptedClaudeVersion("2.1.306 (Claude Code)")).toBe("2.1.306");
@@ -84,7 +102,7 @@ it("checks capabilities on the init event: only review tools, with the MCP conne
   expect(terminal(await collect(claudeSharedHarness.run(request())))).toMatchObject({ ok: false, error: expect.stringMatching(/^Unexpected Claude session/) });
 });
 it("keeps an analysis's system prompt the same in every run, so it caches across PRs", async () => {
-  await collect(claudeSharedHarness.run(request({ task: { kind: "analysis", scratchDir: root, reviewerCommands: [] },
+  await collect(claudeSharedHarness.run(request({ task: { kind: "analysis" },
     review: { root, key, revision: 1, analysisMode: "initial" } })));
   await collect(claudeSharedHarness.run(request()));
   expect(spawned[0]).toContain("--exclude-dynamic-system-prompt-sections");
@@ -122,7 +140,7 @@ describe.skipIf(!process.env.PURVIEW_TEST_CLAUDE_BIN)("pinned native Claude with
           attention: "must-read", attentionWhy: "Behavior changes", order: 0, hunks: hunkIds }], unassigned: [],
       } }, { text: "done" }]);
       setSharedClaudeSpawner(null);
-      const events = await collect(claudeSharedHarness.run(request({ task: { kind: "analysis", scratchDir: root, reviewerCommands: [] },
+      const events = await collect(claudeSharedHarness.run(request({ task: { kind: "analysis" },
         review: { root, key, revision: 1, analysisMode: "initial" }, timeoutMs: 30000 })));
       expect(terminal(events)).toMatchObject({ ok: true });
       expect(loadState(key, root).summary).toBe("Native shared analysis");

@@ -21,17 +21,15 @@ import {
   liveUnits,
 } from "@reviewer/core";
 import { commentPosition, readComments } from "./comments.js";
-import { checkoutNote } from "./analysis.js";
 import { baseNote } from "./base-note.js";
 import { descriptionBlock } from "./pr-description.js";
 import { cliCommand, skillDir } from "./skill-paths.js";
-import { languageRule, rubricSection } from "./rubric.js";
+import { rubricSection } from "./rubric.js";
 import { chatInstructionsSection } from "./chat-instructions.js";
 import type { CommittedConfig } from "./team-config.js";
-import type { CheckoutResolution } from "./worktree.js";
 import { HttpError } from "./http-error.js";
 import { getHarness } from "./agent/registry.js";
-import type { HarnessId, ReviewerCommand } from "./agent/types.js";
+import type { HarnessId } from "./agent/types.js";
 
 /**
  * The review-assistant chat: one resumable agent session per PR.
@@ -92,7 +90,7 @@ export const ChatFileSchema = z.object({
    * (switching harness starts a new session and replays it).
    */
   agent: ChatAgentSelectionSchema.nullable().default(null),
-  /** See `migrateHarnessDefault` in core: a pin of Claude Code before it became Legacy moves. */
+  /** See `migrateHarnessDefault` in core: a pin of the removed Claude Code (Legacy) moves to Claude Code. */
   agentsVersion: z.number().int().default(AGENT_SETTINGS_VERSION),
 });
 export type ChatFile = z.infer<typeof ChatFileSchema>;
@@ -101,27 +99,24 @@ const EMPTY_CHAT: ChatFile = { session: null, messages: [], agent: null, agentsV
 
 /**
  * chat.json as first written, always Claude Code's: a bare `sessionId` plus
- * (later) `sessionCwd`, and a `model` alias as the pin. A session with no
- * recorded cwd could never be resumed or handed off, so it reads as no
- * session at all. Everything else in the file is kept as is.
+ * (later) `sessionCwd`, and a `model` alias as the pin. A session of the
+ * removed Claude Code (Legacy) harness, which every such file's is, can
+ * never be resumed: it reads as no session, so the next turn starts a new one
+ * and replays the kept transcript. Everything else in the file is kept as is.
  */
 function migrateChatFile(raw: unknown): unknown {
   if (!raw || typeof raw !== "object") return raw;
   let out = raw as Record<string, unknown>;
   if (!("session" in out)) {
-    const { sessionId, sessionCwd, ...rest } = out;
-    const session =
-      typeof sessionId === "string" && sessionId && typeof sessionCwd === "string" && sessionCwd
-        ? { harness: LEGACY_HARNESS, id: sessionId, cwd: sessionCwd }
-        : null;
-    out = { ...rest, session };
+    const { sessionId: _id, sessionCwd: _cwd, ...rest } = out;
+    out = { ...rest, session: null };
   }
+  if ((out.session as { harness?: unknown } | null)?.harness === LEGACY_HARNESS) out = { ...out, session: null };
   if (!("agent" in out)) {
     const { model, ...rest } = out;
     const pin = legacyAgentSelection(model);
     out = { ...rest, agent: pin ? { harness: pin.harness, model: pin.model } : null };
   }
-  // The session keeps naming the harness that ran it; only the pin moves.
   return migrateHarnessDefault(out, ["agent"]);
 }
 
@@ -393,7 +388,6 @@ export function replayTranscript(messages: ChatMessage[]): string {
  * absent optional piece costs nothing).
  */
 
-type ChatCheckout = { resolution: CheckoutResolution; headSha?: string };
 type PromptOpts = { committed?: CommittedConfig };
 
 const MANNER_LINE =
@@ -444,17 +438,12 @@ export function latestChangelogNote(u: { changelog?: { revision: number; text: s
 }
 
 /**
- * How draft comments are written, and the rules around the reader's own
- * drafts. Shared by the chat prompt and the terminal hand-off so the two
- * cannot drift; `terminal` swaps in the env prefix the coding session needs
- * (it does not inherit the chat child's PURVIEW_ACTOR).
+ * How the terminal hand-off writes draft comments through the CLI. Out of
+ * Purview the CLI gets no chat environment, so the commands carry the actor
+ * and the agent (`harness`) themselves.
  */
-/**
- * `terminal`: the source conversation's harness. Out of Purview the CLI gets no
- * chat environment, so the commands carry it themselves.
- */
-function draftCommentLines(key: PrKey, terminal?: { harness: HarnessId }): string[] {
-  const cmd = terminal ? `PURVIEW_ACTOR=chat PURVIEW_AGENT=${terminal.harness} ${cliCommand()}` : cliCommand();
+function draftCommentLines(key: PrKey, harness: HarnessId): string[] {
+  const cmd = `PURVIEW_ACTOR=chat PURVIEW_AGENT=${harness} ${cliCommand()}`;
   const k = keyToString(key);
   return [
     `- List comments (id, status, author, location, first line): \`${cmd} comment list ${k}\``,
@@ -494,7 +483,7 @@ export const DRAFT_OWNERSHIP_RULES = [
  * PR url/title/key/revision, what it targets (stacked or not), the analysis
  * summary and the unit list.
  */
-function prOverviewLines(key: PrKey, root: string, checkout?: ChatCheckout): string[] {
+function prOverviewLines(key: PrKey, root: string): string[] {
   const state = loadState(key, root);
   const meta = readMeta(key, root);
   // Husks are left out: they have no hunks in the diff the chat is about.
@@ -510,7 +499,7 @@ function prOverviewLines(key: PrKey, root: string, checkout?: ChatCheckout): str
     `PR: ${meta.url}`,
     meta.title ? `Title: ${meta.title}` : "",
     `Key: ${keyToString(key)} — current revision ${state.currentRevision}`,
-    baseNote(key, root, checkout?.resolution),
+    baseNote(key, root),
     (() => {
       const block = descriptionBlock(meta, { cmd: cliCommand(), keyStr: keyToString(key) });
       return block ? `\n${block}` : "";
@@ -520,15 +509,8 @@ function prOverviewLines(key: PrKey, root: string, checkout?: ChatCheckout): str
   ];
 }
 
-/**
- * Where to read more: state files, the CLI's read commands, the rubric, then
- * (after the chat prompt's inlined rubric overlays) status and the checkout.
- */
-function readingMoreLines(
-  key: PrKey,
-  root: string,
-  checkout?: ChatCheckout,
-): { sources: string[]; status: string[] } {
+/** Where to read more: state files, the CLI's read commands, the rubric, then status. */
+function readingMoreLines(key: PrKey, root: string): { sources: string[]; status: string[] } {
   const state = loadState(key, root);
   const dir = prDir(key, root);
   const cmd = cliCommand();
@@ -544,56 +526,12 @@ function readingMoreLines(
   ];
   const status = [
     `  - read-only status: \`${cmd} report ${keyToString(key)}\` (add --json for raw state), \`${cmd} list\``,
-    checkout ? `  - ${checkoutNote(checkout.resolution, checkout.headSha, key)}` : "",
     `  - cached threads: \`${cmd} threads ${keyToString(key)} [--mine | --unresolved]\`; report when Purview fetched them (fetchedAt).`,
     `  - cached CI: \`${cmd} ci ${keyToString(key)}\`; report when Purview fetched it (fetchedAt).`,
     "  - git blame names who last touched a line, not why.",
     "  - comment add --in-reply-to <threadId> uses the thread's file/line/side anchor for a local reply draft the reader sends.",
   ];
   return { sources, status };
-}
-
-export function chatSystemPrompt(
-  key: PrKey,
-  root = stateRoot(),
-  checkout?: ChatCheckout,
-  opts: PromptOpts = {},
-): string {
-  const reading = readingMoreLines(key, root, checkout);
-
-  return [
-    "You are a senior code-review copilot embedded in a local PR review tool.",
-    `The human is reading a pull request and asking you about it. ${MANNER_LINE}`,
-    "",
-    "SHOWING, NOT JUST TELLING:",
-    ...showingLines(true),
-    "",
-    ...prOverviewLines(key, root, checkout),
-    "",
-    "Reading more, when you need it:",
-    ...reading.sources,
-    // Overlays are inlined rather than pointed at: the team rubric may only
-    // exist on GitHub, and the local one is outside the chat's roots.
-    rubricSection(key, root, { committed: opts.committed }),
-    languageRule("chat"),
-    ...reading.status,
-    // Repo-provided chat overlays, mirroring the rubric layering above; chat-
-    // only, so the analysis prompt (which never calls this) is unaffected.
-    chatInstructionsSection(key, root, { committed: opts.committed }),
-    "",
-    "DRAFT REVIEW COMMENTS (the one thing you can write):",
-    ...draftCommentLines(key),
-    "",
-    "HARD RULES:",
-    "- Apart from draft comments through `reviewer-state comment`, you are READ-ONLY: no file edits, no GitHub calls, no `gh`; only `git log`, `git blame` and `git show <sha>:<path>` are allowed in git (read-only, no network), no reviewer-state sync/set-analysis/set-unit. `reviewer-state view <key> <hunk id | unit:<id>>` marks the reader's progress: use it only when they ask you to mark something viewed, on hunks you actually compared, and say which. Nothing you do is ever posted: drafts stay local until the reader pushes them. Never claim to have posted, submitted, pushed or applied anything.",
-    "- In the shell, only the reviewer-state CLI, read-only git log/blame/show and read-only inspection (grep, rg, sed -n, cat, head, tail, ls, wc) run. Anything else — python3, node, jq, find, loops around them, a redirect that writes a file — is denied without a prompt; don't retry it in another shape.",
-    ...DRAFT_OWNERSHIP_RULES,
-    "- Everything else you may only propose for the human to apply by hand: a reclassification (unit id + suggested kind/attention + why), a summary rewrite. Present it as plain text clearly marked as a draft.",
-    UNTRUSTED_RULE,
-    NO_INVENTION_RULE,
-  ]
-    .filter((l) => l !== "")
-    .join("\n");
 }
 
 /**
@@ -613,7 +551,7 @@ export function terminalContext(
   const cmd = cliCommand();
   const meta = readMeta(key, root);
   // The command always starts Claude Code, whichever harness ran the chat.
-  const { id, agentName } = getHarness("claude-code").manifest;
+  const { id, agentName } = getHarness("claude-shared").manifest;
   const reading = readingMoreLines(key, root);
   const section = (lines: string[]) => lines.filter((l) => l !== "").join("\n");
 
@@ -648,7 +586,7 @@ export function terminalContext(
     "## Draft review comments",
     section([
       `Draft comments go through the reviewer-state CLI, which talks to the running Purview server (it must be running). Keep the \`PURVIEW_ACTOR=chat PURVIEW_AGENT=${id}\` prefix: it records the drafts as yours, so the reader sees them marked as ${agentName}'s and can undo your edits and deletions.`,
-      ...draftCommentLines(key, { harness: id }),
+      ...draftCommentLines(key, id),
       "",
       "The same rules as in the panel apply here, whatever your permissions:",
       ...DRAFT_OWNERSHIP_RULES,
@@ -689,25 +627,6 @@ function codingWorkspaceLines(key: PrKey, w: CodingWorkspace): string[] {
     `- To read a file before the PR, use \`${cmd} base-file ${keyToString(key)} <path>\`.`,
   ];
 }
-
-/**
- * The reviewer-state subcommands a chat turn may run: reads, plus `comment`
- * for drafts (the server confines chat-marked requests to drafts).
- */
-export const CHAT_CLI_SUBCOMMANDS: readonly ReviewerCommand[] = [
-  "report",
-  "threads",
-  "ci",
-  "list",
-  "triage",
-  "show",
-  "changes",
-  "units",
-  "base-file",
-  "history",
-  "description",
-  "comment",
-];
 
 /**
  * The message actually sent to the CLI: a replayed transcript when the

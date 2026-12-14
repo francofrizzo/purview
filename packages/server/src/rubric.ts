@@ -6,7 +6,7 @@ import {
   stateRoot,
   type PrKey,
 } from "@reviewer/core";
-import { skillDir } from "./analysis.js";
+import { skillDir } from "./skill-paths.js";
 import { cachedCommitted, TEAM_RUBRIC_FILE, type CommittedConfig } from "./team-config.js";
 
 /**

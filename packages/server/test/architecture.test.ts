@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { ArchitectureSchema, loadState, repoKeyOf, repoKeyToString, setGhRunner, TeamConfigSchema, writeRepoConfig, writeTeamConfigCache } from "@reviewer/core";
-import { analysisPrompt, analysisSystemPrompt } from "../src/analysis.js";
 import { reviewRunPrompt, reviewSystemPrompt } from "../src/agent/review-tools/prompts.js";
 import { createReviewOperations } from "../src/agent/review-tools/operations.js";
 import { createApp } from "../src/app.js";
@@ -42,8 +41,9 @@ afterEach(() => {
 
 const on = () => writeConfig({ experiments: { architecture: true } }, root);
 const checkoutOf = () => ({ path: checkout, resolvedWorktree: false });
+const noCheckout = { resolvedWorktree: false };
 const request = (): AgentRunRequest => ({
-  task: { kind: "analysis", scratchDir: root, reviewerCommands: [] },
+  task: { kind: "analysis" },
   review: { root, key, revision: 1, checkout, analysisMode: "initial" },
   cwd: checkout, prompt: "review", model: "test",
 });
@@ -61,11 +61,9 @@ const view = (quote = RULE) => ({
 });
 
 describe("with the experiment off", () => {
-  it("no prompt asks for it, in either flow, first analysis or refresh", () => {
+  it("no prompt asks for it, first analysis or refresh", () => {
     for (const incremental of [false, true]) {
-      expect(analysisPrompt(key, root, { incremental, checkout: checkoutOf() })).not.toMatch(/ARCHITECTURE|architecture/);
       expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).not.toMatch(/ARCHITECTURE|architecture/);
-      expect(analysisSystemPrompt({ incremental })).not.toContain("### Architecture");
       expect(reviewSystemPrompt(key, root, { task: "analysis", incremental })).not.toContain("### Architecture");
     }
   });
@@ -81,24 +79,22 @@ describe("with the experiment off", () => {
 describe("with the experiment on", () => {
   beforeEach(on);
 
-  it("the guide's section reaches both flows, without its markers", () => {
+  it("the guide's section reaches the analysis, without its markers", () => {
     for (const incremental of [false, true]) {
-      for (const prompt of [analysisSystemPrompt({ incremental, experiments: { architecture: true } }), reviewSystemPrompt(key, root, { task: "analysis", incremental })]) {
-        expect(prompt).toContain("### Architecture");
-        expect(prompt).not.toContain("<!-- experiment:");
-      }
+      const prompt = reviewSystemPrompt(key, root, { task: "analysis", incremental });
+      expect(prompt).toContain("### Architecture");
+      expect(prompt).not.toContain("<!-- experiment:");
     }
   });
 
   it("a first analysis is told where to look, or which docs the repo settings name and to look no further", () => {
-    expect(analysisPrompt(key, root, { incremental: false, checkout: checkoutOf() })).toContain("ARCHITECTURE (WRITING.md, 'Architecture'): Look for the repo's documented architecture: ARCHITECTURE.md");
-    expect(reviewRunPrompt(key, root, checkoutOf(), false)).toContain("ARCHITECTURE (WRITING GUIDE, 'Architecture'): Look for");
+    expect(reviewRunPrompt(key, root, checkoutOf(), false)).toContain("ARCHITECTURE (WRITING GUIDE, 'Architecture'): Look for the repo's documented architecture: ARCHITECTURE.md");
     writeRepoConfig(repoKeyOf(key), { architectureDocs: ["docs/architecture.md", "docs/adr"] }, root);
-    const told = analysisPrompt(key, root, { incremental: false, checkout: checkoutOf() });
+    const told = reviewRunPrompt(key, root, checkoutOf(), false);
     expect(told).toContain("documented in `docs/architecture.md`, `docs/adr` (its repo settings): read those, and look for no other docs.");
     expect(told).not.toContain("Look for the repo's documented architecture");
     // Nothing to check quotes in: left out.
-    expect(analysisPrompt(key, root, { incremental: false })).toContain("there is no checkout to check rule quotes against");
+    expect(reviewRunPrompt(key, root, noCheckout, false)).toContain("there is no checkout to check rule quotes against");
   });
 
   it("takes the docs the repo commits in .purview/config.json, and the repo setting replaces them", () => {
@@ -110,15 +106,14 @@ describe("with the experiment on", () => {
       config: TeamConfigSchema.parse({ architectureDocs: ["docs/architecture.md", "docs/database.md"] }),
       rubric: null, chatInstructions: null,
     }, root);
-    expect(analysisPrompt(key, root, { incremental: false, checkout: checkoutOf() })).toContain("documented in `docs/architecture.md`, `docs/database.md` (its .purview/config.json): read those");
+    expect(reviewRunPrompt(key, root, checkoutOf(), false)).toContain("documented in `docs/architecture.md`, `docs/database.md` (its .purview/config.json): read those");
     writeRepoConfig(repoKeyOf(key), { architectureDocs: ["docs/adr"] }, root);
-    expect(analysisPrompt(key, root, { incremental: false, checkout: checkoutOf() })).toContain("documented in `docs/adr` (its repo settings)");
+    expect(reviewRunPrompt(key, root, checkoutOf(), false)).toContain("documented in `docs/adr` (its repo settings)");
   });
 
   it("a refresh redraws a view the PR has, and does not search again for one it has not", async () => {
-    expect(analysisPrompt(key, root, { incremental: true, checkout: checkoutOf() })).not.toContain("ARCHITECTURE");
+    expect(reviewRunPrompt(key, root, checkoutOf(), true)).not.toContain("ARCHITECTURE");
     await createReviewOperations(request(), "test").execute("set_analysis", analysis({ architecture: view() }));
-    expect(analysisPrompt(key, root, { incremental: true, checkout: checkoutOf() })).toContain("redraw it whole with `set-shape` after `set-units`");
     expect(reviewRunPrompt(key, root, checkoutOf(), true)).toContain("redraw it whole with set_shape");
   });
 

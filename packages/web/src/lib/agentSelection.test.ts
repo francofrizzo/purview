@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentsInfo, HarnessManifest } from "../api/types";
 import { editSelection, inheritedHarness } from "./agentSelection";
 
-const CC = "claude-code";
+const CC = "claude-shared";
 const harness = (id: string): HarnessManifest => ({
   id,
   name: id,

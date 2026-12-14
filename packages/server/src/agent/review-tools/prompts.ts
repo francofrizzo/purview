@@ -22,8 +22,8 @@ export function reviewSystemPrompt(key: PrKey, root: string, opts: {
   incremental?: boolean;
   committed?: CommittedConfig;
 }): string {
-  // The taxonomy/findings discipline is the same source as the current harness,
-  // not a second rubric tailored to whichever backend happened to ship first.
+  // The taxonomy/findings discipline comes from the skill's own RUBRIC.md,
+  // not a second rubric tailored to whichever harness happened to ship first.
   const rubric = headlessDoc(fs.readFileSync(path.join(skillDir(), "RUBRIC.md"), "utf8"));
   return [
     opts.task === "analysis" ? "You are Purview's automatic PR analyst." : "You are Purview's senior code-review copilot. Be concise, concrete and skeptical.",
@@ -74,7 +74,7 @@ export function reviewRunPrompt(key: PrKey, root: string, checkout: CheckoutReso
     languageNote(state, { incremental, language: readConfig(root).analysisLanguage }),
     correctionsNote(state),
     movedNote(summarizeMoves(files.filter(f => !f.generated))),
-    architecturePrompt(key, root, { incremental, hasCheckout: Boolean(checkout.path && !checkout.error), flow: "tools" }),
+    architecturePrompt(key, root, { incremental, hasCheckout: Boolean(checkout.path && !checkout.error) }),
     findingKindsPrompt(root, { hasCheckout: Boolean(checkout.path && !checkout.error) }),
   ].filter(Boolean).join("\n\n");
 }

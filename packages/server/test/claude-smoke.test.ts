@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setClaudeSpawner } from "../src/agent/claude-code/index.js";
+import { setSharedClaudeSpawner } from "../src/agent/claude-shared/index.js";
 import { getHarness } from "../src/agent/registry.js";
 
 /**
@@ -27,8 +27,10 @@ describe.skipIf(!claudeAvailable())("real claude CLI", () => {
   it(
     "answers a trivial prompt over stream-json with no tools",
     async () => {
-      setClaudeSpawner(null);
+      setSharedClaudeSpawner(null);
       const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "reviewer-smoke-"));
+      // The harness keeps its working directory under the state root.
+      vi.stubEnv("PURVIEW_STATE_DIR", cwd);
       const run = getHarness().run({
         task: { kind: "reanchor" },
         prompt: "reply with exactly: pong",
@@ -47,6 +49,7 @@ describe.skipIf(!claudeAvailable())("real claude CLI", () => {
           error = event.error;
         }
       }
+      vi.unstubAllEnvs();
       fs.rmSync(cwd, { recursive: true, force: true });
 
       expect(error).toBeUndefined();

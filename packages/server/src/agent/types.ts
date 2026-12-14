@@ -12,7 +12,7 @@ import type { PrKey } from "@reviewer/core";
  * transcripts or writes native permission rules.
  */
 
-export type HarnessId = "claude-code" | (string & {});
+export type HarnessId = "claude-shared" | "codex" | (string & {});
 
 /* ------------------------------------------------------------- manifest */
 
@@ -37,25 +37,6 @@ export interface HarnessManifest {
     /** `createHandoff` exists */
     handoff: boolean;
   };
-  /**
-   * How prompts refer to the harness's tools. Purview's instructions name
-   * them ("the Write tool", "one Bash call"); the words have to be the ones
-   * this harness's model actually sees.
-   */
-  toolNames: {
-    shell: string;
-    read: string;
-    write: string;
-    edit: string;
-  };
-  /**
-   * The most output (in characters) the shell tool shows the model inline.
-   * The CLI writes anything bigger to a scratch file and prints its path, so
-   * the model reads it in one step instead of discovering a truncation.
-   */
-  inlineOutputLimit: number;
-  /** Experimental adapters consume typed review operations, not CLI commands. */
-  reviewTools?: boolean;
 }
 
 /** Injectable, synchronous process runner for probes. Never throws. */
@@ -79,55 +60,19 @@ export interface HarnessStatus {
 /* ---------------------------------------------------------------- tasks */
 
 /**
- * Every `reviewer-state` subcommand. A task lists the ones it may run; a
- * harness denies the rest, so a subcommand added here is denied by default.
- */
-export const REVIEWER_COMMANDS = [
-  "init",
-  "refresh",
-  "discard-revision",
-  "remove-repo",
-  "report",
-  "threads",
-  "ci",
-  "triage",
-  "show",
-  "changes",
-  "base-file",
-  "history",
-  "description",
-  "set-analysis",
-  "set-unit",
-  "set-units",
-  "set-revision-summary",
-  "set-shape",
-  "units",
-  "view",
-  "sync",
-  "list",
-  "comment",
-] as const;
-export type ReviewerCommand = (typeof REVIEWER_COMMANDS)[number];
-
-/**
- * Automatic analysis: reads PR state, the skill docs and (optionally) a
- * checkout; writes only inside `scratchDir`; changes state only through
- * `reviewerCommands`. No network.
+ * Automatic analysis: reads the PR and (optionally) its checkout, and writes
+ * the analysis, only through the review tools bound to `review`. No network.
  */
 export interface AnalysisTask {
   kind: "analysis";
-  scratchDir: string;
-  reviewerCommands: readonly ReviewerCommand[];
 }
 
 /**
- * A review-chat turn: reads PR state and code; mutates only draft comments,
- * through `reviewerCommands`. The server enforces draft-only on top (the
- * actor marker in `environment`), whatever the harness allows. No network.
+ * A review-chat turn: reads the PR and its checkout; mutates only draft
+ * comments (and viewed marks), through the review tools bound to `review`.
  */
 export interface ChatTask {
   kind: "chat";
-  reviewerCommands: readonly ReviewerCommand[];
 }
 
 /** A one-shot, tool-free answer that the caller validates itself. */
@@ -167,9 +112,8 @@ export interface AgentRunRequest {
   instructions?: string;
   /** the run-specific input; never placed in argv */
   prompt: string;
+  /** the logical working directory: what a session is tied to */
   cwd: string;
-  /** readable roots beyond `cwd` */
-  readRoots?: string[];
   /** always explicit: a run must never inherit the harness's own default model */
   model: string;
   /** a harness-specific effort level; "none" means do not set one */
@@ -181,8 +125,6 @@ export interface AgentRunRequest {
    */
   session?: "new" | AgentSession;
   timeoutMs?: number;
-  /** added to the child's environment (non-secret markers only) */
-  environment?: Record<string, string>;
 }
 
 export interface AgentAction {

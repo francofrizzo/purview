@@ -214,12 +214,20 @@ const CLAUDE_MANIFEST = {
   capabilities: { resume: true, handoff: true },
 };
 
-/** `/api/agents`: Claude Code on Purview's tools by default, the native one as Legacy. */
+/** `/api/agents`: Claude Code on Purview's tools by default, and Codex. */
 export const MOCK_AGENTS: AgentsInfo = {
   default: "claude-shared",
   harnesses: [
     { id: "claude-shared", name: "Claude Code", ...CLAUDE_MANIFEST },
-    { id: "claude-code", name: "Claude Code (Legacy)", ...CLAUDE_MANIFEST },
+    {
+      id: "codex",
+      name: "Codex (experimental)",
+      agentName: "Codex",
+      models: [{ id: "gpt-6.1-sol", label: "GPT-6.1 Sol" }],
+      efforts: ["low", "medium", "high"],
+      defaults: { model: "gpt-6.1-sol", effort: "medium" },
+      capabilities: { resume: true, handoff: false },
+    },
   ],
 };
 

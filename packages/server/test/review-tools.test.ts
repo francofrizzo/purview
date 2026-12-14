@@ -27,7 +27,7 @@ let http: ServerType | undefined;
 let binding: Awaited<ReturnType<typeof startReviewTools>> | undefined;
 let client: Client | undefined;
 const request = (task: "analysis" | "chat", extra = {}): AgentRunRequest => ({
-  task: task === "analysis" ? { kind: task, scratchDir: root, reviewerCommands: [] } : { kind: task, reviewerCommands: [] },
+  task: { kind: task },
   review: { root, key, revision: 1, checkout, analysisMode: "initial", ...extra },
   cwd: checkout, prompt: "review", model: "test",
 });
@@ -275,10 +275,9 @@ it("creates, edits and trashes drafts through the real server, preserving bounda
   expect(readComments(key, root).map(c => c.body)).toEqual(["Published note"]);
 });
 
-it("defaults to Claude Code on the shared tools, and lists Legacy and Codex beside it", () => {
-  expect(harnessIds()).toEqual(["claude-shared", "claude-code", "codex"]);
+it("defaults to Claude Code on the shared tools, and lists Codex beside it", () => {
+  expect(harnessIds()).toEqual(["claude-shared", "codex"]);
   expect(getHarness().manifest).toMatchObject({ id: "claude-shared", name: "Claude Code" });
-  expect(getHarness("claude-code").manifest.name).toBe("Claude Code (Legacy)");
   expect(getHarness("codex").manifest.name).toBe("Codex (experimental)");
   const shared = reviewSystemPrompt(key, root, { task: "analysis", incremental: true });
   expect(shared).toContain("INCREMENTAL:");

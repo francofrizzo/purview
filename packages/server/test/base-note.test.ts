@@ -11,9 +11,9 @@ import {
   updateMeta,
   type GhRunner,
 } from "@reviewer/core";
-import { analysisPrompt } from "../src/analysis.js";
+import { reviewRunPrompt } from "../src/agent/review-tools/prompts.js";
 import { baseNote, formatBaseNote } from "../src/base-note.js";
-import { chatSystemPrompt, terminalContext } from "../src/chat.js";
+import { terminalContext } from "../src/chat.js";
 import { checkStaleness, clearStalenessCache } from "../src/staleness.js";
 import { buildFixture, key } from "./fixtures.js";
 
@@ -102,51 +102,39 @@ describe("the base line in the prompts", () => {
     updateMeta(key, { baseRef: STACKED_REF, basePr: BASE_PR }, root);
   };
 
-  it("analysis prompt: right after the checkout note", () => {
+  it("analysis prompt: stacked with PR, and no base-file mention (the run reads the base with its own tool)", () => {
     setStacked();
-    const prompt = analysisPrompt(key, root, { incremental: false, checkout: managed });
-    const lines = prompt.split("\n");
-    const i = lines.findIndex((l) => l.startsWith("An exact checkout of the PR head"));
-    expect(lines[i + 1]).toBe(STACKED_PR_MANAGED);
+    for (const checkout of [managed, unmanaged]) {
+      const prompt = reviewRunPrompt(key, root, checkout, false);
+      expect(prompt).toContain(STACKED_PR);
+      expect(prompt).not.toContain("`base-file` shows");
+    }
   });
 
-  it("analysis prompt: no base-file mention without a managed checkout", () => {
+  it("terminal context: stacked with PR", () => {
     setStacked();
-    const prompt = analysisPrompt(key, root, { incremental: false, checkout: unmanaged });
-    expect(prompt).toContain(STACKED_PR);
-    expect(prompt).not.toContain("`base-file` shows");
-    const none = analysisPrompt(key, root, { incremental: false });
-    expect(none).toContain(STACKED_PR);
-    expect(none).not.toContain("`base-file` shows");
+    expect(terminalContext(key, root)).toContain(`current revision 1\n${STACKED_PR}\n`);
   });
 
-  it("chat system prompt and terminal context: stacked with PR", () => {
-    setStacked();
-    const chat = chatSystemPrompt(key, root, { resolution: managed });
-    expect(chat).toContain(`current revision 1\n${STACKED_PR_MANAGED}\n`);
-    expect(chatSystemPrompt(key, root, { resolution: unmanaged })).not.toContain("`base-file` shows");
-    expect(terminalContext(key, root)).toContain(STACKED_PR);
-  });
-
-  it("chat: normal and stacked-without-PR", () => {
+  it("terminal context: normal and stacked-without-PR", () => {
     seedDefaultBranch("main");
     updateMeta(key, { baseRef: "main", basePr: null }, root);
-    expect(chatSystemPrompt(key, root)).toContain(`current revision 1\n${NORMAL}\n`);
+    expect(terminalContext(key, root)).toContain(`current revision 1\n${NORMAL}\n`);
     updateMeta(key, { baseRef: STACKED_REF, basePr: null }, root);
-    expect(chatSystemPrompt(key, root)).toContain(STACKED_BRANCH);
+    expect(terminalContext(key, root)).toContain(STACKED_BRANCH);
   });
 
   it("unknown (old meta, or no cached default branch): nothing, and no gh call", () => {
     // Old meta: no baseRef at all.
     seedDefaultBranch("main");
     expect(baseNote(key, root, managed)).toBe("");
-    expect(chatSystemPrompt(key, root)).not.toContain("Base:");
-    expect(analysisPrompt(key, root, { incremental: false })).not.toContain("Base:");
+    expect(terminalContext(key, root)).not.toContain("Base:");
+    expect(reviewRunPrompt(key, root, managed, false)).not.toContain("Base:");
     // baseRef known but the default branch was never read.
     fs.rmSync(repoGithubCachePath(repoKeyOf(key), root));
     clearDefaultBranchCache();
     updateMeta(key, { baseRef: STACKED_REF }, root);
-    expect(chatSystemPrompt(key, root)).not.toContain("Base:");
+    expect(terminalContext(key, root)).not.toContain("Base:");
   });
 });
 
@@ -173,7 +161,7 @@ describe("staleness backfills baseRef/basePr on old meta", () => {
 
     await checkStaleness(key, root, { force: true });
     expect(readMeta(key, root)).toMatchObject({ baseRef: STACKED_REF, basePr: BASE_PR });
-    expect(chatSystemPrompt(key, root)).toContain(STACKED_PR);
+    expect(terminalContext(key, root)).toContain(STACKED_PR);
 
     const before = calls.length;
     await checkStaleness(key, root, { force: true });

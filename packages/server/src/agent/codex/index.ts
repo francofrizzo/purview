@@ -50,11 +50,10 @@ export type CodexSpawner = (command: string, args: string[], options: { cwd: str
 let spawner: CodexSpawner = spawn;
 export function setCodexSpawner(next: CodexSpawner | null): void { spawner = next ?? spawn; }
 
-const manifest: HarnessManifest & { reviewTools: boolean } = {
-  id: "codex", name: "Codex (experimental)", agentName: "Codex", reviewTools: true,
+const manifest: HarnessManifest = {
+  id: "codex", name: "Codex (experimental)", agentName: "Codex",
   models: [{ id: "gpt-6.1-sol", label: "GPT-6.1 Sol" }], efforts: ["low", "medium", "high"],
   defaults: { model: "gpt-6.1-sol", effort: "medium" }, capabilities: { resume: true, handoff: false },
-  toolNames: { shell: "unavailable", read: "read_code", write: "unavailable", edit: "edit_draft" }, inlineOutputLimit: 200,
 };
 function probe(exec: Exec) {
   const result = exec(executable(), ["--version"]);

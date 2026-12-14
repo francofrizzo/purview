@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setGhRunner, updateMeta } from "@reviewer/core";
-import { analysisPrompt } from "../src/analysis.js";
-import { chatSystemPrompt, terminalContext } from "../src/chat.js";
+import { reviewRunPrompt } from "../src/agent/review-tools/prompts.js";
+import { terminalContext } from "../src/chat.js";
 import { DESCRIPTION_PROMPT_CAP, descriptionBlock } from "../src/pr-description.js";
 import { buildFixture, key } from "./fixtures.js";
 
@@ -64,16 +64,14 @@ describe("the description in the prompts", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("reaches the analysis prompt, the chat and the terminal handoff", () => {
+  it("reaches the terminal handoff (the analysis and the chat read it with review_description)", () => {
     updateMeta(key, { body: "Makes charges replay-safe." }, root);
     const fenced = "<<<PR-DESCRIPTION\nMakes charges replay-safe.\nPR-DESCRIPTION>>>";
-    expect(analysisPrompt(key, root, { incremental: false })).toContain(fenced);
-    expect(chatSystemPrompt(key, root)).toContain(fenced);
     expect(terminalContext(key, root, {})).toContain(fenced);
+    expect(reviewRunPrompt(key, root, { resolvedWorktree: false }, false)).toContain("Read review_description");
   });
 
   it("is left out while unknown", () => {
-    expect(analysisPrompt(key, root, { incremental: false })).not.toContain("PR DESCRIPTION");
-    expect(chatSystemPrompt(key, root)).not.toContain("PR DESCRIPTION");
+    expect(terminalContext(key, root, {})).not.toContain("PR DESCRIPTION");
   });
 });

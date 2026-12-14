@@ -351,11 +351,18 @@ export function useHarness(harness?: string | null): HarnessManifest | undefined
 }
 
 /**
+ * Agent ids that name no harness here but a known agent: comments by the
+ * removed Claude Code (Legacy) harness, and by Claude Code sessions outside
+ * Purview, which the Purview skill has name themselves `claude-code`.
+ */
+const KNOWN_AGENTS: Record<string, string> = { "claude-code": "Claude" };
+
+/**
  * What copy calls an agent: its harness's `agentName` ("Claude"). Neutral
- * until the manifests load, or for a harness this server does not have.
+ * until the manifests load, or for an agent this server does not know.
  */
 export function useAgentName(harness?: string | null): string {
-  return useHarness(harness)?.agentName ?? "the agent";
+  return useHarness(harness)?.agentName ?? (harness ? KNOWN_AGENTS[harness] : undefined) ?? "the agent";
 }
 
 export function useGlobalConfig() {

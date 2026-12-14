@@ -24,7 +24,7 @@ import { analysisIdle } from "../src/analysis.js";
 import { readComments, writeComments } from "../src/comments.js";
 import { ensurePrCheckout, removeRepoCheckouts } from "../src/pr-checkout.js";
 import { listWorktrees } from "../src/worktree.js";
-import { buildFixture, key } from "./fixtures.js";
+import { buildFixture, key, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, scriptedRun, type FakeClaude } from "./fake-claude.js";
 import { addWorktree, cloneRepo, git, makePrRemote, type PrRemote } from "./git-fixtures.js";
 
@@ -90,7 +90,7 @@ async function addComment(body: string, status: "draft" | "pushed" | "submitted"
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-repo-removal-"));
   process.env.PURVIEW_SKILL_DIR = path.join(root, "skills");
-  fs.mkdirSync(process.env.PURVIEW_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.PURVIEW_SKILL_DIR, { recursive: true });
   buildFixture(root);
   writeRepoConfig(repo, { watchReviews: true }, root);
   track(otherRepoPr);

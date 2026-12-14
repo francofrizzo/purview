@@ -24,7 +24,8 @@ import {
 } from "@reviewer/core";
 import { createApp } from "../src/app.js";
 import { chatInstructionsLayers, chatInstructionsSection } from "../src/chat-instructions.js";
-import { chatSystemPrompt } from "../src/chat.js";
+import { terminalContext } from "../src/chat.js";
+import { reviewSystemPrompt } from "../src/agent/review-tools/prompts.js";
 import { readConfig, writeConfig } from "../src/config.js";
 import {
   autoAnalyzeAllowed,
@@ -284,6 +285,21 @@ describe("effectiveConfig precedence", () => {
     expect(effectiveChatAgent(key, root)).toEqual({ harness: "claude-shared", model: "opus" });
   });
 
+  it("reads a saved pick of the removed Claude Code (Legacy) as Claude Code, with its model and effort", () => {
+    fs.writeFileSync(path.join(root, "config.json"), JSON.stringify({
+      analysisAgent: { harness: "claude-code", model: "sonnet", effort: "high" },
+      chatAgent: { harness: "claude-code", model: "haiku" },
+      agentsVersion: 2,
+    }));
+    expect(readConfig(root)).toMatchObject({
+      analysisAgent: { harness: "claude-shared", model: "sonnet", effort: "high" },
+      chatAgent: { harness: "claude-shared", model: "haiku" },
+      agentsVersion: 3,
+    });
+    expect(effectiveAnalysisAgent(key, root)).toEqual({ harness: "claude-shared", model: "sonnet", effort: "high" });
+    expect(effectiveChatAgent(key, root)).toEqual({ harness: "claude-shared", model: "haiku" });
+  });
+
   it("PURVIEW_HARNESS runs everything on that harness, carrying a model the override knows and dropping one it does not", () => {
     writeConfig({ analysisAgent: { harness: "claude-shared", model: "opus", effort: "high" }, chatAgent: { harness: "claude-shared", model: "opus" } }, root);
     vi.stubEnv("PURVIEW_HARNESS", "claude-shared");
@@ -302,9 +318,12 @@ describe("effectiveConfig precedence", () => {
       expect(effectiveAnalysisAgent(key, root)).toEqual({ harness: "codex", model: "gpt-6.1-sol", effort: "high" });
       expect(effectiveChatAgent(key, root)).toEqual({ harness: "codex", model: "gpt-6.1-sol" });
     } finally { vi.unstubAllEnvs(); }
-    vi.stubEnv("PURVIEW_HARNESS", "nope");
+    // The removed Legacy harness names nothing, like any unknown id.
+    vi.stubEnv("PURVIEW_HARNESS", "claude-code");
     try {
-      expect(effectiveConfig(key, root).analysisAgent.problem).toMatch(/PURVIEW_HARNESS names "nope", which is not a harness/);
+      expect(effectiveConfig(key, root).analysisAgent.problem).toBe(
+        'PURVIEW_HARNESS names "claude-code", which is not a harness; available: claude-shared, codex.',
+      );
       expect(() => effectiveAnalysisAgent(key, root)).toThrow(/invalid_agent_config/);
     } finally { vi.unstubAllEnvs(); }
     // Unset: exactly as configured.
@@ -321,7 +340,7 @@ describe("effectiveConfig precedence", () => {
     expect(resolved.model.source).toBe("default");
     expect(resolved.effort!.source).toBe("default");
     // And "elsewhere" is not a harness this server has: that is an error, not a fallback.
-    expect(resolved.problem).toMatch(/"elsewhere" \(from the repo settings\) is not available here; available: claude-shared, claude-code, codex/);
+    expect(resolved.problem).toMatch(/"elsewhere" \(from the repo settings\) is not available here; available: claude-shared, codex/);
     expect(() => effectiveAnalysisAgent(key, root)).toThrow(/invalid_agent_config/);
   });
 
@@ -657,8 +676,9 @@ describe("chat instructions layering", () => {
     const committed = await loadCommittedConfig(key, root);
     writeLocalRubric(repo, "LOCAL RUBRIC BODY", root);
     writeLocalChatInstructions(repo, "LOCAL CHAT BODY", root);
+    fs.writeFileSync(path.join(process.env.PURVIEW_SKILL_DIR!, "RUBRIC.md"), "BUILT-IN RUBRIC BODY\n");
 
-    const prompt = chatSystemPrompt(key, root, undefined, { committed });
+    const prompt = reviewSystemPrompt(key, root, { task: "chat", committed });
 
     expect(prompt).toContain("TEAM RUBRIC BODY");
     expect(prompt).toContain("LOCAL RUBRIC BODY");
@@ -672,16 +692,17 @@ describe("chat instructions layering", () => {
     expect(prompt.indexOf("CHAT LAYER 1")).toBeLessThan(prompt.indexOf("CHAT LAYER 2"));
   });
 
-  it("leaves the chat prompt byte-identical to today's when no overlay exists", () => {
+  it("leaves the chat prompt without either stack when no overlay exists", () => {
     ghFor();
-    const withNothing = chatSystemPrompt(key, root);
+    fs.writeFileSync(path.join(process.env.PURVIEW_SKILL_DIR!, "RUBRIC.md"), "BUILT-IN RUBRIC BODY\n");
+    const withNothing = reviewSystemPrompt(key, root, { task: "chat" });
     expect(withNothing).not.toContain("CHAT INSTRUCTIONS");
     expect(withNothing).not.toContain("REVIEW RUBRIC");
   });
 
-  it("points the chat prompt's 'Reading more' block at the triage and show commands", () => {
+  it("points the terminal hand-off's 'Reading more' block at the triage and show commands", () => {
     ghFor();
-    const prompt = chatSystemPrompt(key, root);
+    const prompt = terminalContext(key, root);
     expect(prompt).toContain(`triage ${keyToString(key)}\``);
     expect(prompt).toContain("triage overview (read this first)");
     expect(prompt).toContain(`show ${keyToString(key)} <hunk-id|path|'glob'>...`);
@@ -710,7 +731,7 @@ describe("init and refresh capture", () => {
       archived: null,
       generated: { include: [], exclude: [] },
       architectureDocs: [],
-      agentsVersion: 2,
+      agentsVersion: 3,
     });
   });
 
@@ -1107,7 +1128,7 @@ describe("/api/repos/:rkey/config", () => {
       'analysisAgent.effort: "extreme" is not one of Claude Code\'s effort levels: low, medium, high, none',
     );
     const harness = await put({ chatAgent: { harness: "elsewhere" } });
-    expect((await harness.json()).detail).toBe('chatAgent.harness: "elsewhere" is not available; available: claude-shared, claude-code, codex');
+    expect((await harness.json()).detail).toBe('chatAgent.harness: "elsewhere" is not available; available: claude-shared, codex');
     // A chat has no effort, a selection always names its harness, and the old flat fields are gone.
     expect((await put({ chatAgent: { harness: "claude-shared", effort: "high" } })).status).toBe(400);
     expect((await put({ analysisAgent: { model: "opus" } })).status).toBe(400);
@@ -1365,7 +1386,6 @@ describe("/api/agents", () => {
         capabilities: { resume: true, handoff: true },
         listed: true,
       },
-      expect.objectContaining({ id: "claude-code", name: "Claude Code (Legacy)", listed: true }),
       expect.objectContaining({ id: "codex", name: "Codex (experimental)", listed: true }),
     ]);
   });

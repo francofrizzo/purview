@@ -80,7 +80,7 @@ describe("repo agent layering", () => {
   it("lists the harness manifests the settings are built from", async () => {
     const agents = await mockApi.getAgents();
     expect(agents.default).toBe(CC);
-    expect(agents.harnesses.map((h) => h.id)).toEqual([CC, "claude-code"]);
+    expect(agents.harnesses.map((h) => h.id)).toEqual([CC, "codex"]);
   });
 });
 

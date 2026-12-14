@@ -4,7 +4,7 @@
  * with FAKE_CLAUDE_HANG), so the signal, the exit and the stream's end are
  * all genuine.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +12,7 @@ import { keyToString, setGhRunner } from "@reviewer/core";
 import { createApp } from "../src/app.js";
 import { chatBusy, chatTurnDone } from "../src/chat-session.js";
 import { readChat, replayTranscript, INTERRUPTED_NOTE } from "../src/chat.js";
-import { buildFixture, key } from "./fixtures.js";
+import { buildFixture, key, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, type FakeClaude } from "./fake-claude.js";
 
 const PORT = 4779;
@@ -28,13 +28,14 @@ const delta = (text: string) => ({
   session_id: SESSION,
   event: { type: "content_block_delta", delta: { type: "text_delta", text } },
 });
-const init = { type: "system", subtype: "init", session_id: SESSION, tools: ["Read"] };
+// The fake fills in the run's own tools and session id.
+const init = { type: "system", subtype: "init", session_id: SESSION };
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "reviewer-chat-stop-test-"));
   process.env.REVIEWER_SKILL_DIR = path.join(root, "skills");
   process.env.REVIEWER_CLI_PATH = path.join(root, "cli.js");
-  fs.mkdirSync(process.env.REVIEWER_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.REVIEWER_SKILL_DIR, { recursive: true });
   setGhRunner(() => "{}");
   buildFixture(root);
   app = createApp({ stateDir: root, webDist: path.join(root, "__no-web-dist__"), port: PORT });
@@ -117,13 +118,15 @@ describe("POST /chat/stop", () => {
     expect(chat.messages).toHaveLength(2);
     expect(chat.messages[1]).toMatchObject({ role: "assistant", text: "The rounding change is", interrupted: true });
     // The session survives: the harness's own transcript holds the partial turn.
-    expect(chat.session?.id).toBe(SESSION);
+    const argv = claude.runs[0].argv;
+    expect(chat.session?.id).toBe(argv[argv.indexOf("--session-id") + 1]);
     expect((await (await app.request(`/api/prs/${encodedKey}/chat`)).json()).busy).toBe(false);
 
     // Ready for the next message right away.
     const again = await send("and now?");
     expect(again.status).toBe(200);
-    expect(claude.runs).toHaveLength(2);
+    // Spawned once the harness has checked the CLI's version.
+    await vi.waitFor(() => expect(claude.runs).toHaveLength(2));
     await again.body?.cancel();
   });
 

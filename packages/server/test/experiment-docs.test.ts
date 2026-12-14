@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { analysisSystemPrompt } from "../src/analysis.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { reviewSystemPrompt } from "../src/agent/review-tools/prompts.js";
 import { withExperiments } from "../src/experiment-docs.js";
-import { EXPERIMENT_IDS } from "../src/config.js";
+import { EXPERIMENT_IDS, writeConfig, type ExperimentId } from "../src/config.js";
+import { buildFixture, key } from "./fixtures.js";
 
 describe("withExperiments", () => {
   const doc = [
@@ -25,16 +29,25 @@ describe("withExperiments", () => {
 });
 
 describe("the analysis prompt with every experiment off", () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "reviewer-experiment-docs-"));
+    buildFixture(root);
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
   for (const incremental of [false, true]) {
     it(`never mentions an experiment (${incremental ? "refresh" : "first analysis"})`, () => {
-      const off = analysisSystemPrompt({ incremental });
+      const off = reviewSystemPrompt(key, root, { task: "analysis", incremental });
       // Graduated: behavior changes and unit diagrams are asked for with every experiment off.
       expect(off).toContain("### Behavior changes");
       expect(off).toContain("### Unit diagrams");
       expect(off).not.toContain("<!-- experiment:");
       // An experiment that is on never leaks its markers; with none, nothing to check.
       for (const id of EXPERIMENT_IDS as readonly string[]) {
-        const on = analysisSystemPrompt({ incremental, experiments: { [id]: true } });
+        writeConfig({ experiments: { [id as ExperimentId]: true } }, root);
+        const on = reviewSystemPrompt(key, root, { task: "analysis", incremental });
+        writeConfig({ experiments: {} }, root);
         expect(on).not.toContain("<!-- experiment:");
       }
     });

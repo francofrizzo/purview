@@ -1,5 +1,3 @@
-import { INLINE_LIMIT_ENV } from "@reviewer/core";
-import { claudeCodeHarness } from "./claude-code/index.js";
 import { claudeSharedHarness } from "./claude-shared/index.js";
 import { codexHarness } from "./codex/index.js";
 import type { AgentHarness, HarnessId } from "./types.js";
@@ -7,10 +5,9 @@ import type { AgentHarness, HarnessId } from "./types.js";
 /**
  * The harnesses this server can run. Callers go through here, never to an
  * adapter directly. Claude Code on Purview's own tools (`claude-shared`) is
- * the default; Claude Code on its native tools stays selectable as Legacy.
- * Codex is always offered; its name says it is experimental.
+ * the default. Codex is always offered; its name says it is experimental.
  */
-const HARNESSES: AgentHarness[] = [claudeSharedHarness, claudeCodeHarness, codexHarness];
+const HARNESSES: AgentHarness[] = [claudeSharedHarness, codexHarness];
 
 /**
  * `PURVIEW_HARNESS=<id>` runs every analysis and chat on that harness, over
@@ -58,12 +55,4 @@ export function findHarness(id: HarnessId): AgentHarness | undefined {
 
 export function harnessIds(): HarnessId[] {
   return harnesses().map(harness => harness.manifest.id);
-}
-
-/**
- * What the reviewer-state CLI needs to know about the harness running it,
- * added to the environment of every run that has a shell tool.
- */
-export function cliEnvironment(manifest: AgentHarness["manifest"]): Record<string, string> {
-  return { [INLINE_LIMIT_ENV]: String(manifest.inlineOutputLimit) };
 }

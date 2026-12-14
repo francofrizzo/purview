@@ -4,11 +4,18 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { stateRoot } from "@reviewer/core";
-import { claudeCodeHarness } from "../claude-code/index.js";
-import { buildArgv, translate } from "../claude-code/protocol.js";
+import { handoffCommand } from "./handoff.js";
+import { buildArgv, translate } from "./protocol.js";
 import { superviseProcess, type ProcessSpawner } from "../process-runner.js";
 import { startReviewTools } from "../review-tools/run.js";
-import type { AgentEvent, AgentHarness, AgentRunRequest, AgentSession } from "../types.js";
+import type { AgentEvent, AgentHarness, AgentRunRequest, AgentSession, HarnessManifest } from "../types.js";
+
+/**
+ * Claude Code as an agent harness: headless `claude -p --output-format
+ * stream-json` runs with no native tools, only Purview's review tools over a
+ * per-run MCP server. Auth is whatever the user's own CLI already has: we
+ * never read, pass or store credentials.
+ */
 
 /**
  * The oldest CLI whose permission flags were verified to behave as this
@@ -112,7 +119,7 @@ function run(request: AgentRunRequest) {
           // Claude Code's per-machine sections (cwd, git status) out of the
           // system prompt so the next analysis, of any PR, reads it from cache.
           stableSystemPrompt: request.task.kind === "analysis",
-        }).filter(arg => arg !== "--safe-mode"),
+        }),
         "--restricted", "--setting-sources", "", "--disable-slash-commands",
         "--settings", JSON.stringify({ disableAllHooks: true, autoMemoryEnabled: false }),
         "--mcp-config", JSON.stringify({ mcpServers: binding ? { purview: { type: "http", url: binding.url } } : {} }),
@@ -169,11 +176,38 @@ function run(request: AgentRunRequest) {
   };
 }
 
+const manifest: HarnessManifest = {
+  id: "claude-shared",
+  name: "Claude Code",
+  agentName: "Claude",
+  // The CLI's own aliases: stable across model releases, where a pinned
+  // `claude-sonnet-5` id rots.
+  models: [
+    { id: "fable", label: "Fable" },
+    { id: "opus", label: "Opus" },
+    { id: "sonnet", label: "Sonnet" },
+    { id: "haiku", label: "Haiku" },
+  ],
+  // "none" omits `--effort`, for a CLI too old to know the flag.
+  efforts: ["low", "medium", "high", "none"],
+  // A named model, not "whatever the CLI defaults to", so what a run costs
+  // never depends on the user's own Claude Code default. Opus: the review is
+  // the product, and Sonnet's cheaper runs are one pick away in Settings.
+  // Medium effort matched high's classification quality on a 153-hunk PR at
+  // ~10% less wall time and ~15% less cost.
+  defaults: { model: "opus", effort: "medium" },
+  capabilities: { resume: true, handoff: true },
+};
+
 export const claudeSharedHarness: AgentHarness = {
-  manifest: { ...claudeCodeHarness.manifest, id: "claude-shared", name: "Claude Code", reviewTools: true,
-    capabilities: { resume: true, handoff: true }, toolNames: { shell: "unavailable", read: "read_code", write: "unavailable", edit: "edit_draft" } },
+  manifest,
   canResume, run,
-  createHandoff: claudeCodeHarness.createHandoff,
+  createHandoff(context) {
+    // The context file refers to other roots (state, skill docs);
+    // granting them up front spares a permission prompt on the first read.
+    const addDirs = context.readRoots.filter((d) => d !== context.cwd);
+    return { command: handoffCommand({ cwd: context.cwd, contextPath: context.contextPath, addDirs }) };
+  },
   probe(exec) {
     const result = exec(executable(), ["--version"]);
     if (!result.ok) return { available: false, detail: "not found", setupHint: "https://claude.com/claude-code" };
@@ -182,7 +216,7 @@ export const claudeSharedHarness: AgentHarness = {
     return {
       available: false,
       detail: `Requires Claude Code ${MIN_VERSION} or newer; found ${result.stdout.trim().split("\n")[0] || "an unknown version"}`,
-      setupHint: "run `claude update`, or choose Claude Code (Legacy) in Settings",
+      setupHint: "run `claude update`",
     };
   },
 };

@@ -4,11 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setGhRunner, UnitDiagramSchema } from "@reviewer/core";
-import { analysisPrompt } from "../src/analysis.js";
 import { reviewSystemPrompt } from "../src/agent/review-tools/prompts.js";
 import { buildFixture, key } from "./fixtures.js";
 
-/** Unit diagrams: the prompts ask for a diagram where one helps, in both flows. */
+/** Unit diagrams: the prompts ask for a diagram where one helps. */
 
 let root: string;
 
@@ -28,9 +27,7 @@ afterEach(() => {
 });
 
 describe("unit diagram prompt lines", () => {
-  it("ask for a diagram on an initial run and let a refresh patch or drop one, in both flows", () => {
-    expect(analysisPrompt(key, root, { incremental: false })).toContain("Give a unit a `diagram` only where");
-    expect(analysisPrompt(key, root, { incremental: true })).toContain("`\"diagram\": null` drops one");
+  it("ask for a diagram on an initial run and let a refresh patch or drop one", () => {
     expect(reviewSystemPrompt(key, root, { task: "analysis", incremental: false })).toContain("Give a unit a diagram only where");
     expect(reviewSystemPrompt(key, root, { task: "analysis", incremental: true })).toContain("diagram: null drops one");
   });

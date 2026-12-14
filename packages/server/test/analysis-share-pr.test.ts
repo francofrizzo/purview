@@ -15,7 +15,7 @@ import {
 import { createApp } from "../src/app.js";
 import { analysisIdle } from "../src/analysis.js";
 import { importReviewRequestsSince } from "../src/review-import.js";
-import { buildFixture, key, REV1_PATCH } from "./fixtures.js";
+import { buildFixture, key, REV1_PATCH, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, scriptedRun, type FakeClaude } from "./fake-claude.js";
 
 const encodedKey = encodeURIComponent(keyToString(key));
@@ -149,7 +149,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-analysis-share-pr-"));
   process.env.PURVIEW_SKILL_DIR = path.join(root, "skills");
   process.env.PURVIEW_CLI_PATH = path.join(root, "cli.js");
-  fs.mkdirSync(process.env.PURVIEW_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.PURVIEW_SKILL_DIR, { recursive: true });
   app = createApp({ stateDir: root, webDist: path.join(root, "__no-web-dist__") });
   claude = fakeClaude({ lines: scriptedRun() });
   claude.install();
@@ -394,7 +394,7 @@ describe("importReviewRequestsSince — shared-analysis auto-detection", () => {
     await analysisIdle();
     expect(claude.runs).toHaveLength(1); // fell back to a real (fake) Claude run
     const state = loadState(key, root);
-    expect(state.units).toEqual([]); // the fake claude run in this suite writes nothing
+    expect(state.units.map((u) => u.id)).toEqual(["all"]); // what the fake run saved
   });
 
   it("never imports as a side effect when analyze consent is off", async () => {

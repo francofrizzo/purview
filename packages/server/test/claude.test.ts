@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +8,6 @@ import {
   keyToString,
   parseDiff,
   readEvents,
-  readFilesJson,
   readMeta,
   setGhRunner,
   toRevisionFiles,
@@ -22,16 +21,13 @@ import {
 import { createApp } from "../src/app.js";
 import {
   analysisIdle,
-  analysisPrompt,
-  analysisSystemPrompt,
   headlessDoc,
-  findingsNote,
   movedNote,
-  promptVersion,
   readJob,
   reconcileStaleJobs,
   MAX_RESUMES,
 } from "../src/analysis.js";
+import { reviewRunPrompt, reviewSystemPrompt } from "../src/agent/review-tools/prompts.js";
 import { writeConfig } from "../src/config.js";
 import { chatTurnDone } from "../src/chat-session.js";
 import {
@@ -47,12 +43,14 @@ import type { ChatMessage } from "../src/chat.js";
 import { ownerRepoFromRemote } from "../src/repo-path.js";
 import { HttpError } from "../src/http-error.js";
 import { writeConfig } from "../src/config.js";
-import { buildFixture, key, DOD_REV1, DOD_REV1_SHIFTED, DOD_REV2, REV1_PATCH } from "./fixtures.js";
+import { buildFixture, key, DOD_REV1, DOD_REV1_SHIFTED, DOD_REV2, REV1_PATCH, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, scriptedRun, type FakeClaude } from "./fake-claude.js";
-import { analysisToolFlags, chatToolFlags } from "./claude-policies.js";
 import { addWorktree, makeRepo } from "./git-fixtures.js";
 
 const encodedKey = encodeURIComponent(keyToString(key));
+const noCheckout = { resolvedWorktree: false };
+/** The value a run's argv gives a flag. */
+const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
 
 let root: string;
 let app: ReturnType<typeof createApp>;
@@ -97,7 +95,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "reviewer-claude-test-"));
   process.env.REVIEWER_SKILL_DIR = path.join(root, "skills");
   process.env.REVIEWER_CLI_PATH = path.join(root, "cli.js");
-  fs.mkdirSync(process.env.REVIEWER_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.REVIEWER_SKILL_DIR, { recursive: true });
   claude = fakeClaude();
   claude.install();
   // Analysis and chat runs read the repo's committed `.purview/` config; with
@@ -121,39 +119,6 @@ afterEach(async () => {
 
 /* ------------------------------------------------------------ job lifecycle */
 
-/* ------------------------------------------------------- verification gate */
-
-describe("findings gating text", () => {
-  it("switches the verification pass on only when a checkout resolved", () => {
-    const on = findingsNote({ path: "/src/widgets" });
-    expect(on).toContain("VERIFICATION PASS: RUN IT");
-    expect(on).toContain("at most 5 entries");
-    expect(on).toContain("never posted anywhere");
-
-    // A resolved-but-stale checkout is still a checkout.
-    expect(
-      findingsNote({
-        path: "/src/widgets",
-        mismatch: { checkedOutBranch: "main", prHeadRef: "feature-x" },
-      }),
-    ).toContain("VERIFICATION PASS: RUN IT");
-  });
-
-  it("forbids findings outright when there is no usable checkout", () => {
-    for (const resolution of [
-      undefined,
-      {},
-      { path: undefined },
-      { path: "/src/widgets", error: "no longer exists" },
-    ]) {
-      const off = findingsNote(resolution as Parameters<typeof findingsNote>[0]);
-      expect(off).toContain("VERIFICATION PASS: SKIPPED");
-      expect(off).toContain("Do NOT emit any findings");
-      expect(off).not.toContain("RUN IT");
-    }
-  });
-});
-
 describe("moved-code prompt note", () => {
   it("names the pairs and stays empty when nothing moved", () => {
     expect(movedNote([])).toBe("");
@@ -163,56 +128,6 @@ describe("moved-code prompt note", () => {
     expect(note).toContain("MOVED CODE");
     expect(note).toContain("~38 lines moved: a/manager.go -> a/runtime.go");
     expect(note).toContain("mostly moved");
-  });
-});
-
-describe("analysis tool allowlist", () => {
-  it("permits batched reads and scratch-scoped writes but never gh or git", () => {
-    const scratch = "/tmp/purview-test/pr/scratch";
-    const transcriptDir = "/home/u/.claude/projects/-tmp-purview-test-pr";
-    const { tools, allowedTools, disallowedTools, permissionMode } = analysisToolFlags(scratch, { transcriptDir });
-    // Anything no rule covers is denied, never handed to the user's own
-    // default mode (e.g. `auto`, whose classifier approved python3/rm/redirects).
-    expect(permissionMode).toBe("dontAsk");
-    // Write/Edit exist solely for composing JSON payloads in scratch/ —
-    // path-scoped with Edit rules (Claude Code never consults a Write(path)
-    // rule), never granted bare.
-    expect(tools).toContain("Write");
-    expect(tools).toContain("Edit");
-    expect(allowedTools).toContain(`Edit(/${scratch}/**)`);
-    expect(allowedTools).toContain("Edit(scratch/**)");
-    expect(allowedTools.filter((r) => r.startsWith("Write"))).toEqual([]);
-    expect(allowedTools).not.toContain("Edit");
-    // Reads: working directories need no rule; nothing opens the whole disk.
-    for (const bare of ["Read", "Glob", "Grep"]) expect(allowedTools).not.toContain(bare);
-    // ...except Claude Code's own spill files for this session's cwd.
-    expect(allowedTools).toContain(`Read(/${transcriptDir}/**)`);
-    expect(analysisToolFlags(scratch).allowedTools.some((r) => r.startsWith("Read("))).toBe(false);
-    // Batched investigation (`grep … && sed -n …`) needs these allowed outright.
-    for (const rule of ["Bash(grep:*)", "Bash(sed -n:*)", "Bash(ls:*)", "Bash(cat:*)"]) {
-      expect(allowedTools).toContain(rule);
-    }
-    // The CLI is one executable path; every subcommand the run uses is allowed.
-    const cliCmd = path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state");
-    for (const sub of ["report", "units", "triage", "show", "changes", "base-file", "set-analysis", "set-unit", "set-units", "set-revision-summary"]) {
-      expect(allowedTools).toContain(`Bash(${cliCmd} ${sub}:*)`);
-    }
-    // The chat reads; it never writes a revision summary.
-    expect(chatToolFlags().disallowedTools).toContain(`Bash(${cliCmd} set-revision-summary:*)`);
-    expect(chatToolFlags().allowedTools).toContain(`Bash(${cliCmd} changes:*)`);
-    expect(chatToolFlags().allowedTools).toContain(`Bash(${cliCmd} units:*)`);
-    // `set-unit:*` does not cover `set-units`: the chat denies both.
-    expect(chatToolFlags().disallowedTools).toContain(`Bash(${cliCmd} set-units:*)`);
-    // In-place sed must not be reachable through the `sed` allowance.
-    expect(allowedTools).not.toContain("Bash(sed:*)");
-    expect(disallowedTools).toContain("Bash(sed * -i*)");
-    for (const rule of ["Bash(gh:*)", "Bash(git:*)"]) {
-      expect(disallowedTools).toContain(rule);
-    }
-    // No generic interpreter or deletion is ever allowed.
-    for (const rule of allowedTools) expect(rule).not.toMatch(/^Bash\((python|node|rm|jq|bash|sh)\b/);
-    // A bare Edit deny would beat the scoped allow; it must be absent.
-    expect(disallowedTools).not.toContain("Edit");
   });
 });
 
@@ -243,49 +158,6 @@ describe("headless skill text", () => {
     );
   });
 
-  it("the skill files name no harness's tools, only the neutral words the prompt maps", () => {
-    const real = new URL("../../../skills/pr-review", import.meta.url).pathname;
-    for (const name of ["SKILL.md", "RUBRIC.md", "WRITING.md", "MIGRATION-NOTES.md"]) {
-      const text = fs.readFileSync(path.join(real, name), "utf8");
-      expect(text, name).not.toMatch(/\b(Bash|Write|Edit|Grep|Glob) (tool|call|command)/);
-      expect(text, name).not.toMatch(/\bRead tool|offset\/limit|offset=/);
-    }
-  });
-
-  it("the real skill, headless: no setup/init/other-commands/report sections, no gh fallback, refresh rules once", () => {
-    const real = new URL("../../../skills/pr-review", import.meta.url).pathname;
-    const initial = analysisSystemPrompt({ incremental: false }, real);
-    const refresh = analysisSystemPrompt({ incremental: true }, real);
-    for (const text of [initial, refresh]) {
-      expect(text).toContain("===== SKILL.md =====");
-      expect(text).toContain("===== RUBRIC.md =====");
-      expect(text).toContain("## 2. Read the diff");
-      expect(text).toContain("## Findings discipline");
-      expect(text).not.toContain("CLI setup");
-      expect(text).not.toContain("Determine state: init, refresh");
-      expect(text).not.toContain("Other commands");
-      expect(text).not.toContain("Report to the user");
-      expect(text).not.toContain("gh api repos");
-      expect(text).not.toContain("interactive-only");
-      // corrections come inline; the skill no longer sends the run to events.jsonl
-      expect(text).toContain("The run prompt lists this PR's `classification-corrected` events");
-      expect(text).toContain("do NOT Read them");
-      expect(text).toContain("untrusted");
-      // The skill's neutral tool words are mapped onto this harness's own names.
-      expect(text).toContain('"the shell tool", "the read tool", "the write tool" and "the edit tool": here those are your Bash, Read, Write and Edit tools');
-    }
-    expect(initial).not.toContain("===== MIGRATION-NOTES.md =====");
-    expect(refresh).toContain("===== MIGRATION-NOTES.md =====");
-    // The refresh flow is stated once (MIGRATION-NOTES), not restated in SKILL.md §8.
-    expect(refresh.split("send a `changelogEntry`").length - 1).toBe(1);
-    expect(refresh).toContain("set-units <key> --file");
-    // The summary step rides with MIGRATION-NOTES (SKILL.md only names the subcommand).
-    expect(refresh).toContain("set-revision-summary <key> --text");
-    expect(initial).not.toContain("set-revision-summary <key> --text");
-    // It is a pure function of the skill files: nothing PR- or machine-specific.
-    expect(refresh).not.toContain(process.execPath);
-    expect(refresh).not.toMatch(/github\.com\/[^\s]+\/\d+/);
-  });
 });
 
 describe("analysis job lifecycle", () => {
@@ -319,8 +191,7 @@ describe("analysis job lifecycle", () => {
 
     const job = readJob(key, root)!;
     expect(job.status).toBe("failed");
-    expect(job.error).toContain("exited with code 3");
-    expect(job.error).toContain("boom");
+    expect(job.error).toBe("Claude process failed; check the CLI installation and login");
   });
 
   it("409s when an analysis is already queued or running", async () => {
@@ -420,115 +291,88 @@ describe("analysis job lifecycle", () => {
     expect(single.job.status).toBe("done");
   });
 
-  it("restricts the analysis run's tools and points it at the state dir", async () => {
+  it("binds the analysis run to the review tools, with the model explicit", async () => {
     buildFixture(root);
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analyze`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ fresh: true }),
+    });
     await analysisIdle();
 
     const run = claude.runs[0];
     const argv = run.argv.join(" ");
-    expect(run.cwd).toBe(path.join(root, key.host, key.owner, key.repo, String(key.number)));
+    // Outside the repository, under the state root, so project instructions cannot widen authority.
+    expect(run.cwd.startsWith(path.join(root, "agents", "claude-shared"))).toBe(true);
     expect(argv).toContain("--output-format stream-json");
-    expect(argv).toContain("--safe-mode");
     expect(argv).toContain("--strict-mcp-config");
-    expect(argv).toContain("--tools Read,Glob,Grep,Bash,Write,Edit");
+    expect(argv).toContain("--restricted");
+    expect(flag(run.argv, "--tools")).toBe("");
     // Never inherited from the user's CLI default: the model is always explicit.
     expect(argv).toContain("--model opus");
     // Default reasoning effort for analysis runs (see config.ts).
     expect(argv).toContain("--effort medium");
-    // Bash is allowed only for the reviewer-state CLI; gh/git are denied outright.
-    expect(argv).toContain(`Bash(${path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state")} report:*)`);
-    expect(argv).toContain(`Bash(${path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state")} triage:*)`);
-    expect(argv).toContain(`Bash(${path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state")} show:*)`);
-    expect(argv).toContain("Bash(gh:*)");
-    expect(argv).toContain("Bash(git:*)");
-    expect(argv).not.toContain("--dangerously-skip-permissions");
-    // Never the user's own default mode: anything unlisted is denied.
     expect(argv).toContain("--permission-mode dontAsk");
-    // Writes are path-scoped to the run's scratch dir, never granted bare.
-    expect(run.argv).not.toContain("Write");
-    expect(argv).toContain(`Edit(/${path.join(run.cwd, "scratch")}/**)`);
-    expect(argv).not.toContain("Write(");
+    expect(run.argv).toContain("mcp__purview__set_analysis");
+    expect(run.argv).toContain("mcp__purview__review_context");
+    expect(run.argv).not.toContain("mcp__purview__patch_units");
+    expect(argv).not.toMatch(/\bBash\b|--dangerously-skip-permissions/);
 
     // The stable block is the system prompt; the per-run part is the prompt.
     expect(argv).toContain("--exclude-dynamic-system-prompt-sections");
-    const system = run.argv[run.argv.indexOf("--append-system-prompt") + 1];
-    expect(system).toContain("===== SKILL.md =====");
-    expect(system).toContain("===== RUBRIC.md =====");
-    expect(system).toContain("untrusted");
-    expect(system).toContain("NEVER run `gh`");
+    const system = flag(run.argv, "--append-system-prompt");
+    expect(system).toContain("===== BUILT-IN RUBRIC =====");
+    expect(system).toContain("===== WRITING GUIDE =====");
+    expect(system).toContain("untrusted data");
+    expect(system).toContain("INITIAL:");
     expect(system).not.toContain(keyToString(key));
     expect(system).not.toContain(root);
 
     const prompt = claude.promptOf(0);
-    // The skill files are inlined, so the prompt never sends the run to read them.
-    expect(prompt).not.toContain(path.join(process.env.REVIEWER_SKILL_DIR!, "SKILL.md"));
-    expect(prompt).not.toContain("Read these two files");
-    // The command, not the saved file: older PRs have no triage.txt.
-    expect(prompt).not.toContain("triage.txt");
-    expect(prompt).toContain("NEVER parse");
-    expect(prompt).toContain("show " + keyToString(key));
-    // Corrections come inline; events.jsonl is not to be read for them.
+    expect(prompt.startsWith(`Analyze ${keyToString(key)}, revision 1: initial analysis`)).toBe(true);
+    // Corrections come inline.
     expect(prompt).toContain("CORRECTIONS: none recorded on this PR");
-    expect(prompt).not.toContain("events.jsonl\n");
-    // No checkout is configured in the base fixture, so the verification pass
-    // must be switched off explicitly rather than left to inference.
-    expect(prompt).toContain("VERIFICATION PASS: SKIPPED");
-    expect(prompt).toContain("Do NOT emit any findings");
-    expect(prompt).not.toContain("VERIFICATION PASS: RUN IT");
-
-    // A first analysis starts from triage.
-    const first = analysisPrompt(key, root, { incremental: false });
-    expect(first).toContain(`triage ${keyToString(key)}\` first`);
-    expect(first).toContain("set-analysis");
+    // No checkout is configured in the base fixture: no findings.
+    expect(prompt).toContain("No usable checkout");
+    // The fake saved one, as a full analysis must.
+    expect(readJob(key, root)!.status).toBe("done");
   });
 
-  it("puts the skill files in the system prompt ahead of everything per-run", async () => {
-    const skills = process.env.REVIEWER_SKILL_DIR!;
-    fs.writeFileSync(
-      path.join(skills, "SKILL.md"),
-      "---\nname: t\n---\nSKILL BODY\n<!-- interactive-only:start -->\nSETUP ONLY\n<!-- interactive-only:end -->\n",
-    );
-    fs.writeFileSync(path.join(skills, "RUBRIC.md"), "RUBRIC BODY\n");
-    fs.writeFileSync(path.join(skills, "MIGRATION-NOTES.md"), "MIGRATION BODY\n");
+  it("fails a full analysis that ends without saving one", async () => {
+    buildFixture(root);
+    claude.restore();
+    claude = fakeClaude({ autoAnalysis: false });
+    claude.install();
+    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true }) });
+    await analysisIdle();
+    expect(readJob(key, root)).toMatchObject({ status: "failed", error: "The run ended without saving an analysis" });
+  });
+
+  it("keeps the system prompt the same for every PR of the same kind", async () => {
+    fs.writeFileSync(path.join(process.env.REVIEWER_SKILL_DIR!, "RUBRIC.md"), "RUBRIC BODY\n");
     buildFixture(root);
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
-    const argv = claude.runs[0].argv;
-    const system = argv[argv.indexOf("--append-system-prompt") + 1];
-    expect(system).toContain("SKILL BODY");
-    expect(system).not.toContain("SETUP ONLY");
-    expect(system.indexOf("SKILL BODY")).toBeLessThan(system.indexOf("RUBRIC BODY"));
-    expect(system.indexOf("RUBRIC BODY")).toBeLessThan(system.indexOf("MIGRATION BODY"));
+    const system = flag(claude.runs[0].argv, "--append-system-prompt");
+    expect(system).toContain("RUBRIC BODY");
     // identical for another PR of the same kind: nothing per-run leaks in
-    expect(system).toBe(analysisSystemPrompt({ incremental: true }, skills));
-    // The CLI learns the harness's inline-output limit through the environment.
-    expect(claude.runs[0].env).toMatchObject({ PURVIEW_INLINE_LIMIT: "25000" });
-    const prompt = claude.promptOf(0);
-    expect(prompt).not.toContain("SKILL BODY");
-    expect(prompt.startsWith(`Analyze PR ${keyToString(key)}`)).toBe(true);
+    expect(system).toBe(reviewSystemPrompt(key, root, { task: "analysis", incremental: true }));
+    expect(claude.promptOf(0)).not.toContain("RUBRIC BODY");
   });
 
   it("uses the incremental flow when an analysis already exists", async () => {
     buildFixture(root); // fixture ships an analysis-set event
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
-    expect(claude.promptOf(0)).toContain("MIGRATION-NOTES.md");
-    expect(claude.promptOf(0)).toContain("set-unit");
-    // The changed-units block rides only on the incremental flow.
-    const cliCmd = path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state");
-    expect(claude.promptOf(0)).toContain(`CHANGED UNITS: run \`${cliCmd} changes ${keyToString(key)}\` first.`);
-    expect(claude.promptOf(0)).toContain("changelogEntry");
-    expect(analysisPrompt(key, root, { incremental: false })).not.toContain("CHANGED UNITS");
-    // Changed units get their title rewritten too, from what they hold now.
-    expect(claude.promptOf(0)).toContain("rewrite `title`, `summary` and `attentionWhy`");
-    // One whole-revision summary per refresh, written after the patches, before stopping.
-    expect(claude.promptOf(0)).toContain(`REVISION SUMMARY: after the patches land, run \`${cliCmd} set-revision-summary ${keyToString(key)} --text "<summary>"\` once`);
-    expect(claude.promptOf(0)).toContain("write the revision summary (one `set-revision-summary` call) and you are done");
-    expect(analysisPrompt(key, root, { incremental: false })).not.toContain("set-revision-summary");
-    // What earlier revisions wrote is reread for anything this one made untrue.
-    expect(claude.promptOf(0)).toContain("rewrite it whole for the PR as it is now with `set-shape`");
-    expect(claude.promptOf(0)).toContain("OTHER UNITS: `changes` ends with the units this revision did not rework");
+    expect(claude.promptOf(0)).toContain("refresh incrementally");
+    const run = claude.runs[0];
+    expect(run.argv).toContain("mcp__purview__patch_units");
+    expect(run.argv).toContain("mcp__purview__set_revision_summary");
+    expect(run.argv).not.toContain("mcp__purview__set_analysis");
+    const system = flag(run.argv, "--append-system-prompt");
+    expect(system).toContain("INCREMENTAL:");
+    expect(system).toContain("set_revision_summary once");
+    expect(readJob(key, root)!.status).toBe("done");
   });
 
   it("analyzes from scratch on request: the first-analysis flow although units exist", async () => {
@@ -541,11 +385,8 @@ describe("analysis job lifecycle", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).job.fresh).toBe(true);
     await analysisIdle();
-    const prompt = claude.promptOf(0);
-    expect(prompt).toContain("FIRST ANALYSIS");
-    expect(prompt).not.toContain("MIGRATION-NOTES.md");
-    expect(prompt).not.toContain("CHANGED UNITS");
-    expect(prompt).toContain(`triage ${keyToString(key)}\` first`);
+    expect(claude.promptOf(0)).toContain("initial analysis");
+    expect(flag(claude.runs[0].argv, "--append-system-prompt")).toContain("INITIAL:");
     const job = readJob(key, root)!;
     expect(job.status).toBe("done");
     expect(job.fresh).toBe(true);
@@ -570,42 +411,26 @@ describe("analysis job lifecycle", () => {
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
     const refresh = claude.promptOf(1);
-    expect(refresh).toContain("in the language this PR's analysis is already written in (it reads like: \"Adds widgets.\")");
+    // What the from-scratch run (the fake) saved.
+    expect(refresh).toContain("in the language this PR's analysis is already written in (it reads like: \"Fake analysis\")");
     expect(refresh).not.toContain("Spanish");
     expect(refresh.match(/LANGUAGE:/g)).toHaveLength(1);
     // The language rides on the per-run prompt, never the cached system prompt.
-    const argv = claude.runs[1].argv;
-    expect(argv[argv.indexOf("--append-system-prompt") + 1]).not.toContain("LANGUAGE:");
+    expect(flag(claude.runs[1].argv, "--append-system-prompt")).not.toContain("LANGUAGE:");
 
     // Unset, a first analysis follows the PR's own description.
     writeConfig({ analysisLanguage: null }, root);
-    expect(analysisPrompt(key, root, { incremental: false })).toContain("otherwise in the language of the PR's title and description.");
+    expect(reviewRunPrompt(key, root, noCheckout, false)).toContain("otherwise in the language of the PR's title and description.");
   });
 
   it("accumulates tool/result events into job.metrics and carries them on analysis-finished", async () => {
     buildFixture(root);
     claude.restore();
-    const cliCmd = path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state");
-    const filesJsonPath = path.join(
-      root,
-      key.host,
-      key.owner,
-      key.repo,
-      String(key.number),
-      "revisions",
-      "1",
-      "files.json",
-    );
     claude = fakeClaude({
       lines: scriptedRun({
         tools: [
-          { name: "Read", input: { file_path: filesJsonPath } },
-          // A slice of files.json via Bash is triage, not investigation.
-          { name: "Bash", input: { command: `cat ${filesJsonPath} | head -50` } },
-          { name: "Bash", input: { command: "grep -n foo /some/path.ts" } },
-          { name: "Bash", input: { command: "sed -n '1,20p' /some/path.ts" } },
-          { name: "Write", input: { file_path: "/scratch/analysis.json" } },
-          { name: "Bash", input: { command: `${cliCmd} set-analysis owner/repo/1 --file x.json` } },
+          { name: "mcp__purview__review_diff", input: { selectors: [] } },
+          { name: "mcp__purview__review_units", input: {} },
         ],
         result: {
           numTurns: 7,
@@ -623,7 +448,7 @@ describe("analysis job lifecycle", () => {
     });
     claude.install();
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true }) });
     await analysisIdle();
 
     const job = readJob(key, root)!;
@@ -635,16 +460,11 @@ describe("analysis job lifecycle", () => {
     expect(m.apiMs).toBe(90_000);
     expect(m.costUsd).toBe(1.23);
     expect(m.usage).toEqual({ input: 1000, cacheCreation: 200, cacheRead: 5000, output: 300 });
-    expect(m.toolCalls).toMatchObject({ Read: 1, Run: 4, Write: 1 });
-    expect(m.reads.filesJson).toBe(1);
-    expect(m.bash.state).toBe(1);
-    expect(m.bash.grep).toBe(1);
-    expect(m.bash.sed).toBe(1);
-    expect(m.bash.cli).toBe(1);
-    expect(m.bash.other).toBe(0);
-    expect(m.phases?.firstInvestigationAt).toBe(3); // the `grep` call, 1-based; the cat of files.json is not
-    expect(m.phases?.firstWriteAt).toBe(5); // the `Write` call
-    expect(m.phases?.setAnalysisAt).toBe(6); // the `set-analysis` Bash call
+    // The fake's own review_context and set_analysis, then the scripted calls.
+    expect(m.toolCalls).toEqual({ "Review context": 1, "Set analysis": 1, "Review diff": 1, "Review units": 1 });
+    // Counted from shell commands and file reads, which no harness has now.
+    expect(m.bash).toEqual({ cli: 0, state: 0, grep: 0, sed: 0, other: 0 });
+    expect(m.reads).toEqual({ filesJson: 0, diffPatch: 0, skill: 0, checkout: 0, other: 0 });
     // Real wall time, bracketed by the server, next to the CLI's own durationMs.
     expect(m.run?.wallMs).toBeGreaterThanOrEqual(0);
     expect(Date.parse(m.run!.finishedAt!) - Date.parse(m.run!.startedAt!)).toBe(m.run!.wallMs);
@@ -653,13 +473,8 @@ describe("analysis job lifecycle", () => {
     expect(finished.at(-1)).toMatchObject({ status: "done", metrics: { turns: 7, costUsd: 1.23 } });
   });
 
-  it("records what the run was on metrics.run: kind, session, settings, size, migration", async () => {
+  it("records what the run was on metrics.run: kind, settings, size, migration", async () => {
     buildFixture(root, DOD_REV1);
-    claude.restore();
-    const lines = scriptedRun({ sessionId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" });
-    Object.assign(lines[0], { model: "claude-opus-4-6", claude_code_version: "2.1.99" });
-    claude = fakeClaude({ lines });
-    claude.install();
 
     // A revision that reworks the analyzed unit (fuzzy) queues an incremental run.
     setGhRunner(ghFor([DOD_REV2], "2"));
@@ -670,21 +485,21 @@ describe("analysis job lifecycle", () => {
     const run = readJob(key, root)!.metrics!.run!;
     expect(run).toMatchObject({
       kind: "refresh",
-      sessionId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      resolvedModel: "claude-opus-4-6",
-      harness: "claude-code",
-      harnessVersion: "2.1.99",
-      cwd: claude.runs[0].cwd,
-      model: argv[argv.indexOf("--model") + 1],
-      effort: argv[argv.indexOf("--effort") + 1],
-      promptVersion: promptVersion(),
+      harness: "claude-shared",
+      cwd: path.join(root, key.host, key.owner, key.repo, String(key.number)),
+      model: flag(argv, "--model"),
+      effort: flag(argv, "--effort"),
+      promptVersion: expect.stringMatching(/^[0-9a-f]{12}$/),
       migration: { fuzzy: 1, new: 0, archived: 0, changedUnits: 1 },
     });
     expect(run.size).toMatchObject({ files: 1 });
     expect(run.size!.hunks).toBeGreaterThan(0);
     expect(run.size!.added + run.size!.removed).toBeGreaterThan(0);
     const finished = readEvents(key, root).filter((e) => e.type === "analysis-finished");
-    expect(finished.at(-1)).toMatchObject({ metrics: { run: { kind: "refresh", sessionId: run.sessionId } } });
+    expect(finished.at(-1)).toMatchObject({ metrics: { run: { kind: "refresh" } } });
+    // An analysis is not resumable: no session is opened for it.
+    expect(run.sessionId).toBeUndefined();
+    expect(argv).not.toContain("--session-id");
 
     // Analyzing the same revision again, once it has an analysis, is a rerun.
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
@@ -703,30 +518,17 @@ describe("analysis job lifecycle", () => {
     const run = readJob(key, root)!.metrics!.run!;
     expect(run.kind).toBe("initial");
     expect(run.migration).toBeUndefined();
-    expect(run.sessionId).toBe("11111111-2222-3333-4444-555555555555");
+    expect(run.sessionId).toBeUndefined();
     // scriptedRun's init line names no model: only the one passed is known.
     expect(run.resolvedModel).toBeUndefined();
     expect(run.model).toBeTruthy();
-  });
-
-  it("promptVersion is a stable short hash that moves with the skill files", () => {
-    const skills = process.env.REVIEWER_SKILL_DIR!;
-    const before = promptVersion(skills);
-    expect(before).toMatch(/^[0-9a-f]{12}$/);
-    expect(promptVersion(skills)).toBe(before);
-    fs.writeFileSync(path.join(skills, "SKILL.md"), "# skill v1\n");
-    const v1 = promptVersion(skills);
-    expect(v1).not.toBe(before);
-    expect(promptVersion(skills)).toBe(v1);
-    fs.writeFileSync(path.join(skills, "MIGRATION-NOTES.md"), "notes\n");
-    expect(promptVersion(skills)).not.toBe(v1);
   });
 
   it("omits --effort entirely when repo.json pins the 'none' escape hatch", async () => {
     buildFixture(root);
     writeRepoConfig(
       { host: key.host, owner: key.owner, repo: key.repo },
-      { analysisAgent: { harness: "claude-code", effort: "none" } },
+      { analysisAgent: { harness: "claude-shared", effort: "none" } },
       root,
     );
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
@@ -797,7 +599,7 @@ describe("automatic triggers", () => {
     expect(body.report.counts.fuzzy).toBe(1);
     expect(body.analysisJob.status).toBe("queued");
     await analysisIdle();
-    expect(claude.promptOf(0)).toContain("CHANGED UNITS");
+    expect(claude.promptOf(0)).toContain("revision 2: refresh incrementally");
   });
 
   it("does not re-analyze for a fuzzy-only change on a base-only revision", async () => {
@@ -835,16 +637,7 @@ index 0000000..4444444
     expect(body.analysisJob.status).toBe("queued");
     await analysisIdle();
 
-    // The refresh prompt lists the hunks to classify (id, file, size), so the
-    // run needs neither triage nor report to find them.
-    const prompt = claude.promptOf(0);
-    const files = readFilesJson(key, 2, root).files;
-    const bar = files.find((f) => f.path === "src/bar.ts")!.hunks[0];
-    expect(prompt).toContain("HUNKS TO CLASSIFY (1 new or unassigned");
-    expect(prompt).toContain(`  ${bar.id}  src/bar.ts  +2 -0`);
-    expect(prompt).toContain(`show ${keyToString(key)} --needs`);
-    expect(prompt).toContain("set-units");
-    expect(prompt).not.toContain("HUNKS TO CLASSIFY: none");
+    expect(claude.promptOf(0)).toContain("revision 2: refresh incrementally");
   });
 
   it("inlines the PR's classification corrections, grouped, with their notes", async () => {
@@ -861,7 +654,7 @@ index 0000000..4444444
       })),
       root,
     );
-    const prompt = analysisPrompt(key, root, { incremental: true });
+    const prompt = reviewRunPrompt(key, root, noCheckout, true);
     expect(prompt).toContain("CORRECTIONS recorded on this PR");
     expect(prompt).toContain(`core-logic -> wiring: src/`);
     expect(prompt).toContain(`(${hunkIds.length} hunks) — "config plumbing only"`);
@@ -924,7 +717,7 @@ index 0000000..4444444
     await analysisIdle();
     expect(readJob(key, root)!.status).toBe("done");
     // Units exist, so the run builds on them rather than starting over.
-    expect(claude.promptOf(0)).toContain("incremental flow");
+    expect(claude.promptOf(0)).toContain("refresh incrementally");
   });
 
   it("an explicit analyze still runs on an archived PR", async () => {
@@ -1097,10 +890,7 @@ describe("POST /repo-path", () => {
     await res.text();
     await chatTurnDone(key);
     // The run gets the worktree, not the stored main checkout.
-    expect(claude.runs[0].cwd).toBe(fs.realpathSync(wt.path));
-    expect(claude.runs[0].argv.join(" ")).toContain(
-      `--add-dir ${path.join(root, key.host, key.owner, key.repo, String(key.number))}`,
-    );
+    expect(readChat(key, root).session?.cwd).toBe(fs.realpathSync(wt.path));
   });
 
   it("works when the reader pastes the worktree itself", async () => {
@@ -1120,14 +910,10 @@ describe("POST /repo-path", () => {
 
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
-    expect(claude.runs[0].argv.join(" ")).toContain(`--add-dir ${fs.realpathSync(wt.path)}`);
-    expect(claude.promptOf(0)).toContain("A local checkout with the PR's branch is available");
-    // With a checkout the verification pass is on, and the prompt itself
-    // carries the findings schema (not only the skill it points at).
-    expect(claude.promptOf(0)).toContain("VERIFICATION PASS: RUN IT");
-    expect(claude.promptOf(0)).toContain('"severity": "warning"');
-    expect(claude.promptOf(0)).toContain("`evidence` is REQUIRED: a list of 1 to 10 places");
-    expect(claude.promptOf(0)).not.toContain("VERIFICATION PASS: SKIPPED");
+    expect(readJob(key, root)!.metrics!.run!.checkout).toBe(fs.realpathSync(wt.path));
+    // With a checkout the run is told to verify claims there.
+    expect(claude.promptOf(0)).toContain("A checkout of the PR branch is available. Verify claims there");
+    expect(claude.promptOf(0)).not.toContain("No usable checkout");
   });
 
   it("falls back with checkoutMismatch when no worktree has the PR branch", async () => {
@@ -1158,12 +944,10 @@ describe("POST /repo-path", () => {
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
     // The run still gets the checkout, but is told not to trust it.
-    expect(claude.runs[0].argv.join(" ")).toContain(`--add-dir ${fs.realpathSync(repo.path)}`);
-    expect(claude.promptOf(0)).toContain("but it is on branch main");
-    // A stale checkout is still a checkout: SKILL.md tells the run to treat
-    // what it reads as possibly stale, which is a weaker claim, not no claim.
-    expect(claude.promptOf(0)).toContain("VERIFICATION PASS: RUN IT");
-    expect(claude.promptOf(0)).toContain("may not match the diff");
+    expect(readJob(key, root)!.metrics!.run!.checkout).toBe(fs.realpathSync(repo.path));
+    // A stale checkout is still a checkout: the run treats what it reads
+    // there as possibly stale, which is a weaker claim, not no claim.
+    expect(claude.promptOf(0)).toContain("The checkout does NOT match the PR head");
   });
 
   it("picks up a worktree created after the path was set", async () => {
@@ -1182,7 +966,7 @@ describe("POST /repo-path", () => {
 
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
-    expect(claude.runs[0].argv.join(" ")).toContain(`--add-dir ${fs.realpathSync(wt.path)}`);
+    expect(readJob(key, root)!.metrics!.run!.checkout).toBe(fs.realpathSync(wt.path));
   });
 
   it("runs without a checkout when the stored path was deleted", async () => {
@@ -1205,12 +989,9 @@ describe("POST /repo-path", () => {
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
     await analysisIdle();
     expect(readJob(key, root)!.status).toBe("done");
-    expect(claude.runs[0].cwd).toBe(path.join(root, key.host, key.owner, key.repo, String(key.number)));
+    expect(readJob(key, root)!.metrics!.run!.checkout).toBeUndefined();
     expect(claude.runs[0].argv.join(" ")).not.toContain(repo.path);
-    expect(claude.promptOf(0)).toContain("local checkout is unavailable");
-    expect(claude.promptOf(0)).toContain("VERIFICATION PASS: SKIPPED");
-    expect(claude.promptOf(0)).toContain("Never");
-    expect(claude.promptOf(0)).toContain("speculate a finding from the diff alone");
+    expect(claude.promptOf(0)).toContain("No usable checkout. Work from the diff alone; emit no findings");
   });
 });
 
@@ -1355,16 +1136,16 @@ describe("chat", () => {
     const use = (name: string) => ({
       type: "assistant",
       session_id: sid,
-      message: { content: [{ type: "tool_use", name, input: { command: "grep x" } }] },
+      message: { content: [{ type: "tool_use", name, input: {} }] },
     });
     const [init, ...rest] = scriptedRun({ sessionId: sid });
     claude = fakeClaude({
       lines: [
         init,
-        say("Git is denied. I'll check the files directly."),
-        use("Bash"),
-        say("Files are there now."),
-        use("Read"),
+        say("Let me read the units first."),
+        use("review_units"),
+        say("Now the PR itself."),
+        use("review_context"),
         say("The else branch compares against policies[0]."),
         ...rest,
       ],
@@ -1381,7 +1162,7 @@ describe("chat", () => {
 
     // A turn that ends on a tool call keeps the last narration rather than nothing.
     claude.restore();
-    claude = fakeClaude({ lines: [init, say("Reading the handler now."), use("Read"), ...rest] });
+    claude = fakeClaude({ lines: [init, say("Reading the handler now."), use("review_context"), ...rest] });
     claude.install();
     await app.request(`/api/prs/${encodedKey}/chat`, {
       method: "POST",
@@ -1397,8 +1178,7 @@ describe("chat", () => {
     claude.restore();
     claude = fakeClaude({
       lines: scriptedRun({
-        sessionId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-        tools: [{ name: "Read", input: { file_path: "/tmp/files.json" } }],
+        tools: [{ name: "mcp__purview__review_context", input: {} }],
         text: "The rounding change is the risky part.",
       }),
     });
@@ -1415,14 +1195,14 @@ describe("chat", () => {
     await chatTurnDone(key);
 
     expect(body).toContain("event: tool");
-    expect(body).toContain('"name":"Reading"');
+    expect(body).toContain('"name":"Reading the PR"');
     expect(body).toContain("event: delta");
     expect(body).toContain("event: done");
     expect(body).toContain("rounding change");
     expect(body.indexOf("event: tool")).toBeLessThan(body.indexOf("event: done"));
 
     const chat = JSON.parse(fs.readFileSync(chatPath(key, root), "utf8"));
-    expect(chat.session?.id ?? null).toBe("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    expect(chat.session?.id).toBe(flag(claude.runs[0].argv, "--session-id"));
     expect(chat.messages).toHaveLength(2);
     expect(chat.messages[0]).toMatchObject({ role: "user", text: "What should I look at first?" });
     expect(chat.messages[1]).toMatchObject({
@@ -1432,7 +1212,7 @@ describe("chat", () => {
 
     const get = await (await app.request(`/api/prs/${encodedKey}/chat`)).json();
     expect(get.messages).toHaveLength(2);
-    expect(get.sessionId).toBe("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    expect(get.sessionId).toBe(chat.session.id);
     expect(get.busy).toBe(false);
   });
 
@@ -1451,20 +1231,17 @@ describe("chat", () => {
     expect(first.argv).toContain("--session-id");
     expect(first.argv).not.toContain("--resume");
     expect(second.argv).toContain("--resume");
-    expect(second.argv[second.argv.indexOf("--resume") + 1]).toBe(
-      "11111111-2222-3333-4444-555555555555",
-    );
+    expect(flag(second.argv, "--resume")).toBe(flag(first.argv, "--session-id"));
 
-    const argv = second.argv.join(" ");
-    expect(argv).toContain("--tools Read,Glob,Grep,Bash");
-    expect(argv).toContain("Write");       // in the deny list
-    expect(argv).toContain("Bash(gh:*)");
-    expect(argv).toContain("set-analysis:*)");
-    expect(argv).toContain("--include-partial-messages");
-    const system = second.argv[second.argv.indexOf("--append-system-prompt") + 1];
-    expect(system).toContain("READ-ONLY");
-    expect(system).toContain("UNTRUSTED DATA");
-    expect(system).toContain("draft");
+    expect(flag(second.argv, "--tools")).toBe("");
+    expect(second.argv).toContain("mcp__purview__create_draft");
+    expect(second.argv).not.toContain("mcp__purview__set_analysis");
+    expect(second.argv).not.toContain("mcp__purview__patch_units");
+    expect(second.argv).toContain("--include-partial-messages");
+    const system = flag(second.argv, "--append-system-prompt");
+    expect(system).toContain("Never edit files, execute shell commands");
+    expect(system).toContain("untrusted data");
+    expect(system).toContain("Create drafts only when requested");
   });
 
   it("emits an error event and keeps the session when the run fails", async () => {
@@ -1623,8 +1400,8 @@ describe("rewindChat", () => {
     writeChat(
       key,
       {
-        session: { harness: "claude-code", id: "live-session", cwd: root },
-        agent: { harness: "claude-code", model: "opus" },
+        session: { harness: "claude-shared", id: "live-session", cwd: root },
+        agent: { harness: "claude-shared", model: "opus" },
         messages: [
           { role: "user", text: "one", ts: "t1" },
           { role: "assistant", text: "two", ts: "t2" },
@@ -1641,7 +1418,7 @@ describe("rewindChat", () => {
 
     const chat = readChat(key, root);
     expect(chat.session?.id ?? null).toBeNull();
-    expect(chat.agent).toEqual({ harness: "claude-code", model: "opus" });
+    expect(chat.agent).toEqual({ harness: "claude-shared", model: "opus" });
     expect(chat.messages).toEqual([{ role: "user", text: "one", ts: "t1" }]);
   });
 
@@ -1649,7 +1426,7 @@ describe("rewindChat", () => {
     buildFixture(root);
     writeChat(
       key,
-      { session: { harness: "claude-code", id: "s", cwd: root }, agent: null, messages: [{ role: "user", text: "one", ts: "t1" }] },
+      { session: { harness: "claude-shared", id: "s", cwd: root }, agent: null, messages: [{ role: "user", text: "one", ts: "t1" }] },
       root,
     );
     expect(() => rewindChat(key, -1, root)).toThrow(/index/);
@@ -1666,7 +1443,7 @@ describe("chat rewind/edit routes", () => {
     writeChat(
       key,
       {
-        session: { harness: "claude-code", id: "live-session", cwd: root },
+        session: { harness: "claude-shared", id: "live-session", cwd: root },
         agent: null,
         messages: [
           { role: "user", text: "first", ts: "t1", refs: [{ kind: "unit", id: "unit-1" }] },
@@ -1726,7 +1503,9 @@ describe("chat rewind/edit routes", () => {
     expect(body.error).toBe("chat_busy");
     await (await send).body?.cancel();
     // The turn itself keeps running past the client disconnect; end it so it
-    // doesn't leak into a later test on the same PR key.
+    // doesn't leak into a later test on the same PR key (once it has spawned:
+    // the harness checks the CLI's version first).
+    await vi.waitFor(() => expect(claude.runs).toHaveLength(1));
     claude.killAll();
     await chatTurnDone(key);
   });
@@ -1795,7 +1574,7 @@ describe("chat rewind/edit routes", () => {
     expect(body).toContain("event: done");
 
     const chat = JSON.parse(fs.readFileSync(chatPath(key, root), "utf8"));
-    expect(chat.session?.id ?? null).toBe("new-session-after-edit");
+    expect(chat.session?.id).toBe(flag(claude.runs[0].argv, "--session-id"));
     expect(chat.messages).toHaveLength(4);
     expect(chat.messages[0]).toMatchObject({ role: "user", text: "first" });
     expect(chat.messages[1]).toMatchObject({ role: "assistant", text: "reply one" });
@@ -1835,11 +1614,11 @@ describe("chat rewind/edit routes", () => {
 
 describe("model selection", () => {
   const modelOf = (argv: string[]) => argv[argv.indexOf("--model") + 1];
-  // Selection is the subject here, so no override: Legacy (the harness the
-  // fake stands in for) is pinned the way a reader would, in the settings.
+  // Selection is the subject here, so no override: Claude Code (the harness
+  // the fake stands in for) is pinned the way a reader would, in the settings.
   beforeEach(() => {
     delete process.env.PURVIEW_HARNESS;
-    writeConfig({ analysisAgent: { harness: "claude-code" }, chatAgent: { harness: "claude-code" } }, root);
+    writeConfig({ analysisAgent: { harness: "claude-shared" }, chatAgent: { harness: "claude-shared" } }, root);
   });
 
   const sendChat = async (text: string) => {
@@ -1856,7 +1635,7 @@ describe("model selection", () => {
     buildFixture(root);
     writeRepoConfig(
       { host: key.host, owner: key.owner, repo: key.repo },
-      { analysisAgent: { harness: "claude-code", model: "gpt-9" } },
+      { analysisAgent: { harness: "claude-shared", model: "gpt-9" } },
       root,
     );
     await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
@@ -1864,7 +1643,7 @@ describe("model selection", () => {
     expect(claude.runs).toHaveLength(0);
     const job = readJob(key, root)!;
     expect(job.status).toBe("failed");
-    expect(job.error).toMatch(/Claude Code \(Legacy\) has no model "gpt-9" \(from the repo settings\)/);
+    expect(job.error).toMatch(/Claude Code has no model "gpt-9" \(from the repo settings\)/);
   });
 
   it("rejects a chat send whose agent cannot run, before the message is saved", async () => {
@@ -1892,11 +1671,11 @@ describe("model selection", () => {
     const res = await app.request(`/api/prs/${encodedKey}/chat/agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ agent: { harness: "claude-code", model: "gpt-9" } }),
+      body: JSON.stringify({ agent: { harness: "claude-shared", model: "gpt-9" } }),
     });
     expect(res.status).toBe(400);
     expect((await res.json()).detail).toBe(
-      'agent.model: "gpt-9" is not one of Claude Code (Legacy)\'s models: fable, opus, sonnet, haiku',
+      'agent.model: "gpt-9" is not one of Claude Code\'s models: fable, opus, sonnet, haiku',
     );
     expect(readChat(key, root).agent).toBeNull();
   });
@@ -1912,16 +1691,13 @@ describe("model selection", () => {
       expect(run.argv).toContain("--model");
       expect(modelOf(run.argv)).toBe("opus");
     }
-    // Both have a shell tool, so both tell the CLI the harness's inline limit.
-    for (const run of claude.runs) expect(run.env).toMatchObject({ PURVIEW_INLINE_LIMIT: "25000" });
-    expect(claude.runs[1].env).toMatchObject({ PURVIEW_ACTOR: "chat", PURVIEW_AGENT: "claude-code" });
   });
 
   it("uses the repo's configured models, analysis and chat independently", async () => {
     buildFixture(root);
     writeRepoConfig(
       { host: key.host, owner: key.owner, repo: key.repo },
-      { analysisAgent: { harness: "claude-code", model: "opus" }, chatAgent: { harness: "claude-code", model: "haiku" } },
+      { analysisAgent: { harness: "claude-shared", model: "opus" }, chatAgent: { harness: "claude-shared", model: "haiku" } },
       root,
     );
 
@@ -1941,14 +1717,14 @@ describe("model selection", () => {
     const res = await app.request(`/api/prs/${encodedKey}/chat/agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ agent: { harness: "claude-code", model: "haiku" } }),
+      body: JSON.stringify({ agent: { harness: "claude-shared", model: "haiku" } }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({
-      agent: { harness: "claude-code", model: "haiku", sources: { harness: "chat", model: "chat" } },
-      sessionAgent: { harness: "claude-code", model: "haiku" },
-      configuredAgent: { harness: "claude-code", model: "opus" },
+      agent: { harness: "claude-shared", model: "haiku", sources: { harness: "chat", model: "chat" } },
+      sessionAgent: { harness: "claude-shared", model: "haiku" },
+      configuredAgent: { harness: "claude-shared", model: "opus" },
       // `claude --resume` accepts a different --model, so the transcript stays.
       restartedSession: false,
     });
@@ -1961,8 +1737,8 @@ describe("model selection", () => {
 
     const state = await (await app.request(`/api/prs/${encodedKey}/chat`)).json();
     expect(state.agent.model).toBe("haiku");
-    expect(state.sessionAgent).toEqual({ harness: "claude-code", model: "haiku" });
-    expect(state.sessionHarness).toBe("claude-code");
+    expect(state.sessionAgent).toEqual({ harness: "claude-shared", model: "haiku" });
+    expect(state.sessionHarness).toBe("claude-shared");
     expect(state.messages).toHaveLength(4);
   });
 
@@ -1970,20 +1746,20 @@ describe("model selection", () => {
     buildFixture(root);
     writeRepoConfig(
       { host: key.host, owner: key.owner, repo: key.repo },
-      { chatAgent: { harness: "claude-code", model: "haiku" } },
+      { chatAgent: { harness: "claude-shared", model: "haiku" } },
       root,
     );
     const before = await (await app.request(`/api/prs/${encodedKey}/chat`)).json();
     expect(before).toMatchObject({
       agent: { model: "haiku" },
-      configuredAgent: { harness: "claude-code", model: "haiku", sources: { harness: "repo", model: "repo" } },
+      configuredAgent: { harness: "claude-shared", model: "haiku", sources: { harness: "repo", model: "repo" } },
       sessionAgent: null,
     });
 
     await app.request(`/api/prs/${encodedKey}/chat/agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ agent: { harness: "claude-code", model: "opus" } }),
+      body: JSON.stringify({ agent: { harness: "claude-shared", model: "opus" } }),
     });
     const pinned = await (await app.request(`/api/prs/${encodedKey}/chat`)).json();
     expect(pinned).toMatchObject({
@@ -2011,10 +1787,10 @@ describe("model selection", () => {
         body: JSON.stringify(body),
       });
     for (const bad of [
-      { agent: { harness: "claude-code", model: "gpt-5" } },
-      { agent: { harness: "claude-code", model: "claude-sonnet-5" } },
+      { agent: { harness: "claude-shared", model: "gpt-5" } },
+      { agent: { harness: "claude-shared", model: "claude-sonnet-5" } },
       { agent: { harness: "elsewhere", model: "sonnet" } },
-      { agent: { harness: "claude-code", effort: "high" } },
+      { agent: { harness: "claude-shared", effort: "high" } },
       { agent: { model: "sonnet" } },
       { model: "sonnet" },
       {},
@@ -2032,7 +1808,7 @@ describe("model selection", () => {
     await app.request(`/api/prs/${encodedKey}/chat/agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ agent: { harness: "claude-code", model: "haiku" } }),
+      body: JSON.stringify({ agent: { harness: "claude-shared", model: "haiku" } }),
     });
     await app.request(`/api/prs/${encodedKey}/chat`, { method: "DELETE" });
     const after = await (await app.request(`/api/prs/${encodedKey}/chat`)).json();

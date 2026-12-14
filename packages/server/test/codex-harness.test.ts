@@ -19,7 +19,7 @@ let mode: string;
 let children: ChildProcessWithoutNullStreams[];
 let configurations: any[];
 let launchDirectories: string[];
-const request = (extra: Partial<AgentRunRequest> = {}): AgentRunRequest => ({ task: { kind: "chat", reviewerCommands: ["show"] },
+const request = (extra: Partial<AgentRunRequest> = {}): AgentRunRequest => ({ task: { kind: "chat" },
   review: { root, key: { host: "github.com", owner: "test", repo: "test", number: 1 }, revision: 1 },
   cwd: "/not-the-launch-directory", prompt: "test input", instructions: "Review carefully", model: "gpt-6.1-sol", timeoutMs: 2000, ...extra });
 async function collect(run: ReturnType<typeof codexHarness.run>) {

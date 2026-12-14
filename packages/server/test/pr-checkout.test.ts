@@ -16,14 +16,14 @@ import {
   type PrKey,
 } from "@reviewer/core";
 import { createApp } from "../src/app.js";
-import { analysisIdle, checkoutNote } from "../src/analysis.js";
+import { analysisIdle, readJob } from "../src/analysis.js";
 import { chatTurnDone } from "../src/chat-session.js";
 import { readChat, writeChat } from "../src/chat.js";
 import { writeConfig } from "../src/config.js";
 import { dropWorktreeEntry, ensureCodingCheckout, ensurePrCheckout, pruneCheckouts } from "../src/pr-checkout.js";
 import { removeRepo } from "../src/repo-removal.js";
 import { listWorktrees } from "../src/worktree.js";
-import { buildFixture, key } from "./fixtures.js";
+import { buildFixture, key, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, type FakeClaude } from "./fake-claude.js";
 import {
   addWorktree,
@@ -413,7 +413,7 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
   beforeEach(() => {
     process.env.REVIEWER_SKILL_DIR = path.join(root, "skills");
     process.env.REVIEWER_CLI_PATH = path.join(root, "cli.js");
-    fs.mkdirSync(process.env.REVIEWER_SKILL_DIR, { recursive: true });
+    fs.cpSync(SKILL_SOURCE, process.env.REVIEWER_SKILL_DIR, { recursive: true });
     claude = fakeClaude();
     claude.install();
     setGhRunner(() => "{}");
@@ -448,25 +448,14 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
     await chatTurnDone(key);
   }
 
-  it("hands the analysis the exact head checkout, with the base-file hint", async () => {
+  it("hands the analysis the exact head checkout", async () => {
     const user = cloneRepo(remote.path, path.join(work, "user"));
     updateMeta(key, { repoPath: user, headRef: "feature" }, root);
     await analyze();
 
     const managed = real(managedPath());
-    const prompt = claude.promptOf(0);
-    expect(prompt).toContain(
-      `An exact checkout of the PR head (${remote.headSha.slice(0, 12)}) is at ${managed}. ` +
-        "It is the code as this PR leaves it — read from it freely, never modify it. " +
-        `To see a file as it was before the PR, run \`${cli()} base-file ${keyToString(key)} <path>\`.`,
-    );
-    expect(prompt).toContain("VERIFICATION PASS: RUN IT");
-    const argv = claude.runs[0].argv.join(" ");
-    expect(argv).toContain(`--add-dir ${managed}`);
-    expect(claude.runs[0].argv).toContain(`Bash(${cli()} base-file:*)`);
-    expect(claude.runs[0].argv).toContain("Bash(git:*)"); // git itself stays denied
-    // The analysis cwd stays the state dir.
-    expect(claude.runs[0].cwd).toBe(prDir(key, root));
+    expect(claude.promptOf(0)).toContain("The managed checkout matches the PR head. Use it to verify claims; never modify it.");
+    expect(readJob(key, root)!.metrics!.run!.checkout).toBe(managed);
     expect(headOf(managed)).toBe(remote.headSha);
   });
 
@@ -476,9 +465,8 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
     updateMeta(key, { repoPath: user }, root);
     await analyze();
 
-    const prompt = claude.promptOf(0);
-    expect(prompt).not.toContain("An exact checkout");
-    expect(prompt).toContain(`A local checkout with the PR's branch is available at ${real(user)}`);
+    expect(claude.promptOf(0)).toContain("A checkout of the PR branch is available.");
+    expect(readJob(key, root)!.metrics!.run!.checkout).toBe(real(user));
     expect(fs.existsSync(managedPath())).toBe(false);
   });
 
@@ -488,19 +476,16 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
     updateMeta(key, { repoPath: user }, root);
     await analyze();
 
-    expect(claude.promptOf(0)).not.toContain("An exact checkout");
+    expect(claude.promptOf(0)).not.toContain("The managed checkout");
     expect(fs.existsSync(managedPath())).toBe(false);
   });
 
-  it("gives the chat the managed checkout as its cwd and names it in the system prompt", async () => {
+  it("gives the chat the managed checkout as its cwd and names it in the prompt", async () => {
     const user = cloneRepo(remote.path, path.join(work, "user"));
     updateMeta(key, { repoPath: user }, root);
     await chat("hi");
 
-    const run = claude.runs[0];
-    expect(run.cwd).toBe(real(managedPath()));
-    expect(run.argv.join(" ")).toContain("An exact checkout of the PR head");
-    expect(run.argv).toContain(`Bash(${cli()} base-file:*)`);
+    expect(claude.promptOf(0)).toContain("The managed checkout matches the PR head.");
     expect(readChat(key, root).session?.cwd).toBe(real(managedPath()));
   });
 
@@ -548,7 +533,6 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
       await chat("second");
 
       const second = claude.runs[1];
-      expect(second.cwd).toBe(real(managedPath()));
       expect(second.argv).not.toContain("--resume");
       expect(second.argv).toContain("--session-id");
       expect(claude.promptOf(1)).toContain("CONVERSATION SO FAR");
@@ -582,44 +566,5 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
       await chat("follow-up");
       expect(claude.runs[1].argv).toContain("--resume");
     });
-  });
-});
-
-describe("checkoutNote", () => {
-  it("names the managed checkout and the base-file command", () => {
-    const note = checkoutNote(
-      { path: "/co/7", resolvedWorktree: true, managed: { headSha: "a".repeat(40) } },
-      "a".repeat(40),
-      key,
-    );
-    expect(note).toContain(`An exact checkout of the PR head (${"a".repeat(12)}) is at /co/7.`);
-    expect(note).toContain(`base-file ${keyToString(key)} <path>`);
-  });
-
-  it("attributes each sha to its own ref on a mismatched checkout", () => {
-    const note = checkoutNote(
-      {
-        path: "/src/widgets",
-        resolvedWorktree: false,
-        mismatch: { checkedOutBranch: "main", prHeadRef: "feature-x", checkedOutSha: "c".repeat(40) },
-      },
-      "a".repeat(40),
-      key,
-    );
-    expect(note).toContain(
-      `it is on branch main at ${"c".repeat(12)} while the PR head is feature-x at ${"a".repeat(12)}`,
-    );
-  });
-
-  it("names a detached checkout by its own sha, not the PR head", () => {
-    const note = checkoutNote(
-      {
-        path: "/src/widgets",
-        resolvedWorktree: false,
-        mismatch: { checkedOutBranch: `detached at ${"c".repeat(12)}`, prHeadRef: "feature-x" },
-      },
-      "a".repeat(40),
-    );
-    expect(note).toContain(`it is detached at ${"c".repeat(12)} while the PR head is feature-x at ${"a".repeat(12)}`);
   });
 });

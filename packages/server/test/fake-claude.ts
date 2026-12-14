@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { setClaudeSpawner } from "../src/agent/claude-code/index.js";
+import { setSharedClaudeSpawner } from "../src/agent/claude-shared/index.js";
 import type { ChildProcessLike } from "../src/agent/process-runner.js";
 
 const CHILD = fileURLToPath(new URL("./fake-claude-child.mjs", import.meta.url));
@@ -15,11 +15,16 @@ export interface FakeClaudeOptions {
   /** run forever until SIGTERM (cancel / timeout tests) */
   hang?: boolean;
   stderr?: string;
+  /**
+   * A run that may save a whole analysis saves one (a unit covering every
+   * hunk) right after its init line, as a full analysis must. Default on.
+   */
+  autoAnalysis?: boolean;
 }
 
 export interface FakeClaude {
   /** one entry per spawn, in order */
-  runs: { argv: string[]; cwd: string; prompt: string; env?: Record<string, string> }[];
+  runs: { argv: string[]; cwd: string; prompt: string; env?: Record<string, string | undefined> }[];
   install(): void;
   restore(): void;
   /** prompt of the nth run, readable even while that run is still going */
@@ -29,7 +34,13 @@ export interface FakeClaude {
   dir: string;
 }
 
-/** The stream-json a well-behaved run emits: init, some work, a result. */
+/**
+ * The stream-json a well-behaved run emits: init, some work, a result. The
+ * fake fills in the init line's tools and MCP servers, and every line's
+ * session id, from what the run was given. A tool named after one of the
+ * run's review tools (`review_diff`, or `mcp__purview__review_diff`) is
+ * really called.
+ */
 export function scriptedRun(opts: {
   sessionId?: string;
   text?: string;
@@ -51,7 +62,7 @@ export function scriptedRun(opts: {
 } = {}): Record<string, unknown>[] {
   const sessionId = opts.sessionId ?? "11111111-2222-3333-4444-555555555555";
   const lines: Record<string, unknown>[] = [
-    { type: "system", subtype: "init", session_id: sessionId, tools: ["Read", "Bash"] },
+    { type: "system", subtype: "init", session_id: sessionId },
   ];
   for (const tool of opts.tools ?? []) {
     lines.push({
@@ -92,26 +103,41 @@ export function scriptedRun(opts: {
 }
 
 /**
- * Replaces the `claude` spawn with a real child process running
- * fake-claude-child.mjs — the process, pipes, line framing and signals are all
- * genuine, only the model is not.
+ * Replaces the `claude` spawn of the Claude Code harness with a real child
+ * process running fake-claude-child.mjs: the process, pipes, line framing,
+ * signals and the review tools' MCP server are all genuine, only the model
+ * is not.
  */
 export function fakeClaude(opts: FakeClaudeOptions = {}): FakeClaude {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fake-claude-"));
   const argvFile = path.join(dir, "argv.jsonl");
+  // What the harness asks for before it spawns anything: the CLI's version.
+  const binary = path.join(dir, "claude");
+  fs.writeFileSync(binary, "#!/bin/sh\nprintf '2.1.305 (Claude Code)\\n'\n", { mode: 0o700 });
   const runs: FakeClaude["runs"] = [];
   const children: ReturnType<typeof spawn>[] = [];
   let previousHarness: string | undefined;
+  let previousBinary: string | undefined;
+
+  const after = (args: string[], flag: string) => {
+    const at = args.indexOf(flag);
+    return at < 0 ? undefined : args[at + 1];
+  };
 
   const install = () => {
-    // The fake stands in for Claude Code's native CLI, so every run goes to
-    // the harness that spawns it (Legacy) rather than the default.
+    // Every run goes to the harness the fake stands in for, whatever the
+    // settings name.
     previousHarness = process.env.PURVIEW_HARNESS;
-    process.env.PURVIEW_HARNESS = "claude-code";
-    setClaudeSpawner((argv, spawnOpts) => {
+    previousBinary = process.env.PURVIEW_CLAUDE_BIN;
+    process.env.PURVIEW_HARNESS = "claude-shared";
+    process.env.PURVIEW_CLAUDE_BIN = binary;
+    setSharedClaudeSpawner((_command, argv, spawnOpts) => {
       const promptFile = path.join(dir, `prompt-${runs.length}.txt`);
       const index = runs.length;
       runs.push({ argv, cwd: spawnOpts.cwd, prompt: "", env: spawnOpts.env });
+      const allowed = argv.slice(argv.indexOf("--allowedTools") + 1).filter((a) => a.startsWith("mcp__purview__"));
+      const mcpConfig = after(argv, "--mcp-config");
+      const mcp = mcpConfig ? (JSON.parse(mcpConfig) as { mcpServers: { purview?: { url: string } } }).mcpServers.purview?.url : undefined;
       const child = spawn(process.execPath, [CHILD], {
         cwd: spawnOpts.cwd,
         stdio: ["pipe", "pipe", "pipe"],
@@ -121,6 +147,10 @@ export function fakeClaude(opts: FakeClaudeOptions = {}): FakeClaude {
           FAKE_CLAUDE_EXIT: String(opts.exitCode ?? 0),
           FAKE_CLAUDE_PROMPT_FILE: promptFile,
           FAKE_CLAUDE_ARGV_FILE: argvFile,
+          FAKE_CLAUDE_SESSION: after(argv, "--resume") ?? after(argv, "--session-id") ?? "",
+          FAKE_CLAUDE_TOOLS: JSON.stringify(argv.includes("--allowedTools") ? allowed : []),
+          FAKE_CLAUDE_MCP: mcp ?? "",
+          ...(opts.autoAnalysis === false ? {} : { FAKE_CLAUDE_AUTO_ANALYSIS: "1" }),
           ...(opts.hang ? { FAKE_CLAUDE_HANG: "1" } : {}),
           ...(opts.stderr ? { FAKE_CLAUDE_STDERR: opts.stderr } : {}),
         },
@@ -150,9 +180,11 @@ export function fakeClaude(opts: FakeClaudeOptions = {}): FakeClaude {
       }
     },
     restore: () => {
-      setClaudeSpawner(null);
+      setSharedClaudeSpawner(null);
       if (previousHarness === undefined) delete process.env.PURVIEW_HARNESS;
       else process.env.PURVIEW_HARNESS = previousHarness;
+      if (previousBinary === undefined) delete process.env.PURVIEW_CLAUDE_BIN;
+      else process.env.PURVIEW_CLAUDE_BIN = previousBinary;
       fs.rmSync(dir, { recursive: true, force: true });
     },
     dir,

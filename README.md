@@ -204,20 +204,20 @@ wait in Purview for you. Install it in any of three ways:
 ## Agent integration
 
 The skill flow above also runs by itself. The server drives an agent harness headlessly for
-two things. Both harnesses run the `claude` CLI, reusing your existing Claude Code auth — there
-are no API keys anywhere — and Settings → Agents picks between them:
+two things, and Settings → Agents picks the harness that runs them. There are no API keys
+anywhere: each harness reuses its own CLI's login.
 
 - **Claude Code** (`claude-shared`, the default; needs Claude Code 2.1.305 or newer). Claude
   gets no shell and no native tools, only Purview's own: reading the PR, its diff, units and
   threads, searching and reading the checkout, and writing the analysis or drafts through the
   server. Every run is bound to one PR, revision and task, and refuses to start if the CLI
   offers any other tool.
-- **Claude Code (Legacy)** (`claude-code`). Claude Code's own Read/Grep/Glob and a shell
-  limited to the `reviewer-state` CLI and read-only commands, driven by the pr-review skill.
+- **Codex (experimental)** (`codex`). The same review tools, driven through the Codex
+  app-server on its own private login.
 
-Settings written before Claude Code became the default name `claude-code`; they are read as
-the new default once, and a pick of Legacy made since stays put (`agentsVersion: 2` marks
-it). Everything outside the adapters (`packages/server/src/agent/`) speaks the harness
+Settings that name the removed `claude-code` harness (Claude Code before it got Purview's
+own tools, later "Claude Code (Legacy)") read as Claude Code with the same model and effort.
+Everything outside the adapters (`packages/server/src/agent/`) speaks the harness
 contract in `packages/server/src/agent/types.ts`, and the settings and chat UI are built from
 each harness's manifest (`GET /api/agents`). `PURVIEW_HARNESS=<id>` runs everything on one
 harness regardless of settings.
@@ -309,9 +309,8 @@ harness is the first one any layer names; a model or effort only counts from a l
 names that same harness, since a Claude model means nothing to another harness. A selection
 this server cannot run (an unknown harness, a model its manifest does not list) is an error
 on the run, never a silent fallback. The old flat `analysisModel`/`chatModel`/`analysisEffort`
-fields are still read, as Claude Code selections. A committed config that means Legacy says
-`"agentsVersion": 2` beside `"harness": "claude-code"`; without it, `claude-code` reads as
-today's default.
+fields are still read, as Claude Code selections, and so is the removed `"harness":
+"claude-code"`.
 
 `PURVIEW_AUTO_ANALYZE=0` still beats every layer, and an
 archived PR never starts an analysis run on its own.

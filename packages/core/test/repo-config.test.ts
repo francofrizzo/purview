@@ -163,14 +163,14 @@ describe("deleteRepoState", () => {
 describe("agent selections in repo.json", () => {
   it("round-trips selections and defaults them to inherit", () => {
     expect(readRepoConfig(repo, root).analysisAgent).toBeNull();
-    writeRepoConfig(repo, { analysisAgent: { harness: "claude-code", model: "opus", effort: "high" } }, root);
-    expect(readRepoConfig(repo, root).analysisAgent).toEqual({ harness: "claude-code", model: "opus", effort: "high" });
+    writeRepoConfig(repo, { analysisAgent: { harness: "claude-shared", model: "opus", effort: "high" } }, root);
+    expect(readRepoConfig(repo, root).analysisAgent).toEqual({ harness: "claude-shared", model: "opus", effort: "high" });
     // Independent of each other, and of autoAnalyze.
     expect(readRepoConfig(repo, root).chatAgent).toBeNull();
-    writeRepoConfig(repo, { chatAgent: { harness: "claude-code", model: "haiku" } }, root);
+    writeRepoConfig(repo, { chatAgent: { harness: "codex", model: "m" } }, root);
     expect(readRepoConfig(repo, root)).toMatchObject({
       analysisAgent: { model: "opus" },
-      chatAgent: { harness: "claude-code", model: "haiku" },
+      chatAgent: { harness: "codex", model: "m" },
     });
   });
 
@@ -232,7 +232,7 @@ describe("agent selections in repo.json", () => {
     });
   });
 
-  it("moves a selection of Claude Code made before the new default to it, once", () => {
+  it("moves a selection of Claude Code made before the new default to it", () => {
     fs.mkdirSync(path.dirname(repoConfigPath(repo, root)), { recursive: true });
     fs.writeFileSync(
       repoConfigPath(repo, root),
@@ -241,12 +241,30 @@ describe("agent selections in repo.json", () => {
     expect(readRepoConfig(repo, root)).toMatchObject({
       analysisAgent: { harness: "claude-shared", model: "opus" },
       chatAgent: { harness: "codex" },
-      agentsVersion: 2,
+      agentsVersion: 3,
     });
-    // Legacy picked afterwards is a choice: the written file says so.
-    writeRepoConfig(repo, { analysisAgent: { harness: "claude-code", model: "opus" } }, root);
-    expect(JSON.parse(fs.readFileSync(repoConfigPath(repo, root), "utf8"))).toMatchObject({ agentsVersion: 2 });
-    expect(readRepoConfig(repo, root).analysisAgent).toEqual({ harness: "claude-code", model: "opus" });
+  });
+
+  it("moves a pick of the removed Claude Code (Legacy) to Claude Code, keeping its model and effort", () => {
+    fs.mkdirSync(path.dirname(repoConfigPath(repo, root)), { recursive: true });
+    fs.writeFileSync(
+      repoConfigPath(repo, root),
+      JSON.stringify({
+        analysisAgent: { harness: "claude-code", model: "sonnet", effort: "high" },
+        chatAgent: { harness: "claude-code", model: "haiku" },
+        agentsVersion: 2,
+      }),
+    );
+    expect(readRepoConfig(repo, root)).toMatchObject({
+      analysisAgent: { harness: "claude-shared", model: "sonnet", effort: "high" },
+      chatAgent: { harness: "claude-shared", model: "haiku" },
+      agentsVersion: 3,
+    });
+    writeRepoConfig(repo, { autoAnalyze: true }, root);
+    expect(JSON.parse(fs.readFileSync(repoConfigPath(repo, root), "utf8"))).toMatchObject({
+      analysisAgent: { harness: "claude-shared", model: "sonnet", effort: "high" },
+      agentsVersion: 3,
+    });
   });
 });
 
@@ -260,11 +278,11 @@ describe("committed team config", () => {
     expect(TeamConfigSchema.parse({ analysisEffort: "low" })).toEqual({
       analysisAgent: { harness: "claude-shared", effort: "low" },
     });
-    // Claude Code named before it became Legacy is today's Claude Code; a
-    // team that means Legacy says so with the settings version.
+    // "claude-code" is today's Claude Code, whether it was written before
+    // Legacy existed or (version 2) meant Legacy, which is gone.
     expect(TeamConfigSchema.parse({ chatAgent: { harness: "claude-code" } })).toEqual({ chatAgent: { harness: "claude-shared" } });
-    expect(TeamConfigSchema.parse({ chatAgent: { harness: "claude-code" }, agentsVersion: 2 })).toEqual({
-      chatAgent: { harness: "claude-code" },
+    expect(TeamConfigSchema.parse({ analysisAgent: { harness: "claude-code", model: "sonnet", effort: "low" }, agentsVersion: 2 })).toEqual({
+      analysisAgent: { harness: "claude-shared", model: "sonnet", effort: "low" },
     });
     expect(TeamConfigSchema.parse({ chatAgent: { harness: "other", model: "m" }, chatModel: "haiku" })).toEqual({
       chatAgent: { harness: "other", model: "m" },

@@ -28,7 +28,7 @@ import {
   type Exec,
   type OnboardingIo,
 } from "../src/onboarding.js";
-import { key, REV1_PATCH } from "./fixtures.js";
+import { key, REV1_PATCH, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, type FakeClaude } from "./fake-claude.js";
 
 let root: string;
@@ -157,7 +157,7 @@ describe("environment checks", () => {
   it("only warns when claude is missing — it is optional", () => {
     const r = checkAgent(fakeExec({}));
     expect(r.status).toBe("warn");
-    expect(r.hint).toMatch(/claude-code/);
+    expect(r.hint).toMatch(/claude\.com\/claude-code/);
   });
 
   it("passes claude and reports the version line", () => {
@@ -170,7 +170,7 @@ describe("environment checks", () => {
   it("warns about a Claude Code too old for the default harness, naming the way out", () => {
     const r = checkAgent(fakeExec({ "claude --version": { stdout: "2.0.14 (Claude Code)" } }));
     expect(r).toMatchObject({ status: "warn", detail: expect.stringContaining("found 2.0.14 (Claude Code)") });
-    expect(r.hint).toMatch(/claude update.*Claude Code \(Legacy\)/);
+    expect(r.hint).toBe("Optional. Install to enable analysis + chat: run `claude update`");
   });
 
   it("passes the state dir when it is writable, creating it if needed", () => {
@@ -410,7 +410,7 @@ describe("the stored consent reaching the auto-analysis trigger", () => {
   beforeEach(() => {
     process.env.REVIEWER_SKILL_DIR = path.join(root, "skills");
     process.env.REVIEWER_CLI_PATH = path.join(root, "cli.js");
-    fs.mkdirSync(process.env.REVIEWER_SKILL_DIR, { recursive: true });
+    fs.cpSync(SKILL_SOURCE, process.env.REVIEWER_SKILL_DIR, { recursive: true });
     claude = fakeClaude();
     claude.install();
     setGhRunner(ghStub);

@@ -7,6 +7,7 @@ import { getWatchStatus, resetWatchStatus, startReviewWatch, type ReviewWatch } 
 import { writeConfig } from "../src/config.js";
 import { analysisIdle } from "../src/analysis.js";
 import { fakeClaude, type FakeClaude } from "./fake-claude.js";
+import { SKILL_SOURCE } from "./fixtures.js";
 
 const repoA: RepoKey = { host: "github.com", owner: "acme", repo: "widgets" };
 const repoB: RepoKey = { host: "github.com", owner: "acme", repo: "gadgets" };
@@ -52,7 +53,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-review-watch-"));
   process.env.PURVIEW_SKILL_DIR = path.join(root, "skills");
   process.env.PURVIEW_CLI_PATH = path.join(root, "cli.js");
-  fs.mkdirSync(process.env.PURVIEW_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.PURVIEW_SKILL_DIR, { recursive: true });
   claude = fakeClaude();
   claude.install();
   resetWatchStatus();

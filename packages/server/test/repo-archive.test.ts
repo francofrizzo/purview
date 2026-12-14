@@ -26,7 +26,7 @@ import {
   isRepoArchived,
 } from "../src/repo-config.js";
 import { reviewRequestRefreshIdle, resetReviewRequestRefresh } from "../src/review-request-refresh.js";
-import { buildFixture, key, REV2_PATCH } from "./fixtures.js";
+import { buildFixture, key, REV2_PATCH, SKILL_SOURCE } from "./fixtures.js";
 import { fakeClaude, scriptedRun, type FakeClaude } from "./fake-claude.js";
 
 /**
@@ -97,7 +97,7 @@ const post = (url: string, body: unknown) =>
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-repo-archive-"));
   process.env.PURVIEW_SKILL_DIR = path.join(root, "skills");
-  fs.mkdirSync(process.env.PURVIEW_SKILL_DIR, { recursive: true });
+  fs.cpSync(SKILL_SOURCE, process.env.PURVIEW_SKILL_DIR, { recursive: true });
   buildFixture(root);
   app = createApp({ stateDir: root, webDist: path.join(root, "__no-web-dist__"), reviewRequestRefresh: false });
   claude = fakeClaude({ lines: scriptedRun() });

@@ -12,17 +12,15 @@ import {
   type PrKey,
 } from "@reviewer/core";
 import { ensureCodingCheckout, resolveRunCheckout } from "./pr-checkout.js";
-import { cliEnvironment, getHarness } from "./agent/registry.js";
+import { getHarness } from "./agent/registry.js";
 import { actionGerund } from "./agent/types.js";
-import type { AgentAction, AgentRun, AgentSession, HarnessId } from "./agent/types.js";
+import type { AgentAction, AgentRun, AgentSession } from "./agent/types.js";
 import { skillDir } from "./skill-paths.js";
 import { effectiveChatAgent, effectiveRepoPath } from "./repo-config.js";
 import { loadCommittedConfig } from "./team-config.js";
 import {
   appendChatMessage,
   buildChatPrompt,
-  CHAT_CLI_SUBCOMMANDS,
-  chatSystemPrompt,
   readChat,
   replayTranscript,
   resolveRefs,
@@ -94,21 +92,6 @@ export async function stopChatTurn(key: PrKey): Promise<ChatMessage & { role: "a
 const CHAT_TIMEOUT_MS = 10 * 60_000;
 
 /**
- * Environment the chat's agent child (and so its shell tool, and so the
- * reviewer-state CLI it runs) gets on top of the server's own:
- * PURVIEW_ACTOR=chat makes the CLI send `X-Purview-Actor: chat`,
- * PURVIEW_AGENT names the harness it runs on (which labels its drafts), and
- * PURVIEW_PORT points it at the port this server actually listens on.
- */
-export function chatChildEnv(serverPort?: number, harness?: HarnessId): Record<string, string> {
-  return {
-    PURVIEW_ACTOR: "chat",
-    ...(harness ? { PURVIEW_AGENT: harness } : {}),
-    ...(serverPort !== undefined ? { PURVIEW_PORT: String(serverPort) } : {}),
-  };
-}
-
-/**
  * Start a turn. Throws before anything is persisted if a reference cannot be
  * resolved (no partial sends) or if a turn is already in flight for this PR.
  */
@@ -159,7 +142,6 @@ export function startChatTurn(
   const stored: AgentSession | undefined = chat.session ?? undefined;
   const state = loadState(key, root);
   const revisionInfo = state.revisions.find((r) => r.revision === state.currentRevision);
-  const headSha = revisionInfo?.headSha;
   const emitter = new EventEmitter();
   emitter.setMaxListeners(0);
   const backlog: ChatStreamEvent[] = [];
@@ -209,20 +191,12 @@ export function startChatTurn(
       if (checkout.error) {
         log.warn("chat", `${shortKey(key)}  checkout unavailable`, { reason: checkout.error });
       }
-      let cwd = stateDir;
-      const readRoots = [skillDir()];
-      if (checkout.path) {
-        // The checkout is the more useful working directory (grep/glob land in
-        // the code), so the state dir becomes the extra root instead.
-        cwd = checkout.path;
-        readRoots.push(stateDir);
-      }
+      // What a session is tied to: a session started over the checkout is
+      // not continued once there is none, and the other way round.
+      const cwd = checkout.path || stateDir;
 
-      // Built every turn: they carry the current head, checkout, CLI path and
-      // team overlays, and the read-only contract.
-      const instructions = harness.manifest.reviewTools
-        ? reviewSystemPrompt(key, root, { task: "chat", committed })
-        : chatSystemPrompt(key, root, { resolution: checkout, headSha }, { committed });
+      // Built every turn: they carry the team overlays and the read-only contract.
+      const instructions = reviewSystemPrompt(key, root, { task: "chat", committed });
       // A session the harness cannot continue with these instructions from
       // this cwd (or none at all) means a fresh session that replays the kept
       // transcript, exactly like a rewind does. Claude Code, for one, freezes
@@ -239,20 +213,16 @@ export function startChatTurn(
 
       if (stopped) throw new StoppedBeforeRun();
       run = harness.run({
-        task: { kind: "chat", reviewerCommands: CHAT_CLI_SUBCOMMANDS },
-        prompt: harness.manifest.reviewTools ? `${checkoutGuidance(checkout)}\n\n${prompt}` : prompt,
-        review: harness.manifest.reviewTools ? { root, key, revision: state.currentRevision,
+        task: { kind: "chat" },
+        prompt: `${checkoutGuidance(checkout)}\n\n${prompt}`,
+        review: { root, key, revision: state.currentRevision,
           checkout: checkout.error ? undefined : checkout.path || undefined,
-          serverUrl: opts.serverPort === undefined ? undefined : `http://127.0.0.1:${opts.serverPort}` } : undefined,
+          serverUrl: opts.serverPort === undefined ? undefined : `http://127.0.0.1:${opts.serverPort}` },
         cwd,
-        readRoots,
         instructions,
         model: agent.model,
         session: resume ?? "new",
         timeoutMs: opts.timeoutMs ?? CHAT_TIMEOUT_MS,
-        // Marks the chat's `reviewer-state comment` calls as the agent's (the
-        // server enforces draft-only on them) and points them at this server.
-        environment: { ...chatChildEnv(opts.serverPort, harness.manifest.id), ...cliEnvironment(harness.manifest) },
       });
 
       for await (const event of run.events) {
@@ -368,7 +338,7 @@ export function terminalContextPath(key: PrKey, root = stateRoot()): string {
  */
 export async function chatHandoff(key: PrKey, root = stateRoot()): Promise<ChatHandoff> {
   // Claude Code runs the command whichever harness the chat is on.
-  const harness = getHarness("claude-code");
+  const harness = getHarness("claude-shared");
   if (chatBusy(key)) {
     throw new HttpError(409, "chat_busy", "Claude is still answering. Wait for the reply to finish, then open Claude Code.");
   }

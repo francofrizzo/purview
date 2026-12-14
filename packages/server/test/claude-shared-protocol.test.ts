@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildArgv, translate } from "../src/agent/claude-code/protocol.js";
+import { buildArgv, translate } from "../src/agent/claude-shared/protocol.js";
 
 /**
  * Unit tests for `translate()`'s handling of the stream-json `result` line —
