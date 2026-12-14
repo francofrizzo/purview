@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync, symlinkSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentEvent, AgentRunRequest, AgentSession, AgentUsage } from "../src/agent/types.js";
@@ -17,6 +17,7 @@ let root: string;
 let temp: string;
 let mode: string;
 let children: ChildProcessWithoutNullStreams[];
+let commands: string[];
 let configurations: any[];
 let launchDirectories: string[];
 const request = (extra: Partial<AgentRunRequest> = {}): AgentRunRequest => ({ task: { kind: "chat" },
@@ -39,8 +40,9 @@ beforeEach(() => {
   const store = path.join(root, "agents", "codex", "store");
   mkdirSync(store, { recursive: true }); writeFileSync(path.join(store, "auth.json"), "{}");
   vi.stubEnv("PURVIEW_CODEX_BIN", process.execPath); vi.stubEnv("PURVIEW_CODEX_HOME", ""); vi.stubEnv("TMPDIR", temp);
-  tools.closed = 0; tools.started = 0; mode = "ok"; children = []; configurations = []; launchDirectories = [];
-  setCodexSpawner((_command, args, options) => {
+  tools.closed = 0; tools.started = 0; mode = "ok"; children = []; commands = []; configurations = []; launchDirectories = [];
+  setCodexSpawner((command, args, options) => {
+    commands.push(command);
     expect(options.env.HOME).toBe(path.join(root, "agents", "codex", "home"));
     expect(options.env.CODEX_HOME).toBe(store);
     expect(options.env).not.toHaveProperty("OPENAI_API_KEY");
@@ -106,9 +108,74 @@ describe("experimental Codex harness", () => {
     for (const version of ["0.162.0", "0.163.0", "0.164.0", "1.0.0"]) {
       const exec = vi.fn(() => ({ ok: true, stdout: `codex-cli ${version}\n`, stderr: "private" }));
       expect(codexHarness.probe(exec).available).toBe(version !== "0.162.0");
-      expect(exec).toHaveBeenCalledWith(process.execPath, ["--version"]);
+      expect(exec).toHaveBeenCalledWith(realpathSync(process.execPath), ["--version"]);
     }
   });
+});
+
+describe("Codex from npm's launcher", () => {
+  const triple = { "darwin:arm64": "aarch64-apple-darwin", "darwin:x64": "x86_64-apple-darwin", "linux:arm64": "aarch64-unknown-linux-musl", "linux:x64": "x86_64-unknown-linux-musl" }[`${process.platform}:${process.arch}`];
+  const platformPackage = triple && { "aarch64-apple-darwin": "codex-darwin-arm64", "x86_64-apple-darwin": "codex-darwin-x64", "aarch64-unknown-linux-musl": "codex-linux-arm64", "x86_64-unknown-linux-musl": "codex-linux-x64" }[triple];
+  const magic = process.platform === "darwin" ? "cffaedfe" : "7f454c46";
+  let lib: string;
+  let launcher: string;
+  const ok = (stdout: string) => vi.fn(() => ({ ok: true, stdout, stderr: "" }));
+  /** A native-looking binary inside the platform package under `modules`, with the resources marker beside its bin/. */
+  function native(modules: string): string {
+    const vendor = path.join(modules, "@openai", platformPackage!, "vendor", triple!);
+    mkdirSync(path.join(vendor, "bin"), { recursive: true });
+    writeFileSync(path.join(vendor, "codex-package.json"), "{}");
+    writeFileSync(path.join(vendor, "bin", "codex"), Buffer.concat([Buffer.from(magic, "hex"), Buffer.alloc(64)]), { mode: 0o755 });
+    return realpathSync(path.join(vendor, "bin", "codex"));
+  }
+  beforeEach(() => {
+    lib = path.join(temp, "lib", "node_modules");
+    const pkg = path.join(lib, "@openai", "codex");
+    mkdirSync(path.join(pkg, "bin"), { recursive: true });
+    writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "@openai/codex", bin: { codex: "bin/codex.js" } }));
+    launcher = path.join(pkg, "bin", "codex.js");
+    writeFileSync(launcher, "#!/usr/bin/env node\nprocess.exit(42);\n", { mode: 0o755 });
+    const pathDir = path.join(temp, "bin");
+    mkdirSync(pathDir);
+    symlinkSync(launcher, path.join(pathDir, "codex"));
+    vi.stubEnv("PURVIEW_CODEX_BIN", ""); vi.stubEnv("PATH", pathDir);
+  });
+
+  it.skipIf(!triple)("runs the native binary nested in the package instead of the launcher on PATH", async () => {
+    const binary = native(path.join(lib, "@openai", "codex", "node_modules"));
+    const exec = ok("codex-cli 0.177.4\n");
+    expect(codexHarness.probe(exec)).toMatchObject({ available: true, version: "0.177.4" });
+    expect(exec).toHaveBeenCalledWith(binary, ["--version"]);
+    expect(terminal(await collect(codexHarness.run(request())))).toMatchObject({ ok: true });
+    expect(new Set(commands)).toEqual(new Set([binary]));
+    expect(configurations[0].permissions.purview.filesystem[path.dirname(path.dirname(binary))]).toBe("read");
+  });
+  it.skipIf(!triple)("finds the platform package hoisted beside @openai/codex", () => {
+    const binary = native(lib);
+    const exec = ok("codex-cli 0.177.4\n");
+    expect(codexHarness.probe(exec).available).toBe(true);
+    expect(exec).toHaveBeenCalledWith(binary, ["--version"]);
+  });
+  it.skipIf(!triple)("lets PURVIEW_CODEX_BIN win over PATH", () => {
+    native(path.join(lib, "@openai", "codex", "node_modules"));
+    vi.stubEnv("PURVIEW_CODEX_BIN", process.execPath);
+    const exec = ok("codex-cli 0.177.4\n");
+    codexHarness.probe(exec);
+    expect(exec).toHaveBeenCalledWith(realpathSync(process.execPath), ["--version"]);
+  });
+  it("never runs a launcher without its native package, and says where it looked", async () => {
+    const exec = ok("codex-cli 0.177.4\n");
+    const status = codexHarness.probe(exec);
+    expect(status.available).toBe(false);
+    expect(exec).not.toHaveBeenCalled();
+    expect(status.detail).toContain("PURVIEW_CODEX_BIN");
+    if (triple) expect(status.detail).toContain(path.join(realpathSync(lib), "@openai", "codex", "node_modules", "@openai", platformPackage!, "vendor", triple, "bin", "codex"));
+    expect(terminal(await collect(codexHarness.run(request())))).toMatchObject({ ok: false });
+    expect(children).toHaveLength(0);
+  });
+});
+
+describe("experimental Codex harness runs", () => {
   it("normalizes output, usage and actions and revokes before completion", async () => {
     const events = await collect(codexHarness.run(request({ session: "new" })));
     expect(terminal(events)).toMatchObject({ ok: true });

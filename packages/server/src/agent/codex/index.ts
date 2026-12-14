@@ -31,19 +31,72 @@ export function acceptedCodexVersion(output: string): string | undefined {
 const ADDENDUM = "[Purview Codex adaptation]\nKeep each evidence place <=200 characters and text fields <=300 characters. For full analysis cover all relevant hunks. These limits do not change the task's permissions.";
 const instructions = (value?: string) => `${value ?? ""}\n\n${ADDENDUM}`;
 const fingerprint = (value?: string) => createHash("sha256").update(instructions(value)).digest("hex");
-const executable = () => process.env.PURVIEW_CODEX_BIN || "codex";
-function nativePath(): string {
-  const command = executable();
+const NATIVE_MAGIC = ["7f454c46", "cffaedfe", "cefaedfe", "feedfacf", "feedface", "cafebabe"];
+function header(file: string): Buffer {
+  const fd = openSync(file, "r");
+  const bytes = Buffer.alloc(4);
+  try { readSync(fd, bytes, 0, 4, 0); } finally { closeSync(fd); }
+  return bytes;
+}
+const isNative = (file: string) => { try { return NATIVE_MAGIC.includes(header(file).toString("hex")); } catch { return false; } };
+/** The target triple and platform package npm's `@openai/codex` launcher picks for this machine (its Windows targets are not native here). */
+function codexTarget(): { triple: string; pkg: string } | undefined {
+  const triples: Record<string, string> = {
+    "linux:x64": "x86_64-unknown-linux-musl", "linux:arm64": "aarch64-unknown-linux-musl",
+    "android:x64": "x86_64-unknown-linux-musl", "android:arm64": "aarch64-unknown-linux-musl",
+    "darwin:x64": "x86_64-apple-darwin", "darwin:arm64": "aarch64-apple-darwin",
+  };
+  const packages: Record<string, string> = {
+    "x86_64-unknown-linux-musl": "@openai/codex-linux-x64", "aarch64-unknown-linux-musl": "@openai/codex-linux-arm64",
+    "x86_64-apple-darwin": "@openai/codex-darwin-x64", "aarch64-apple-darwin": "@openai/codex-darwin-arm64",
+  };
+  const triple = triples[`${process.platform}:${process.arch}`];
+  return triple ? { triple, pkg: packages[triple] } : undefined;
+}
+/** `<root>` when `file` is `<root>/bin/<launcher>` of an `@openai/codex` package. */
+function codexPackageRoot(file: string): string | undefined {
+  if (path.basename(path.dirname(file)) !== "bin") return undefined;
+  const root = path.dirname(path.dirname(file));
+  try { return JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).name === "@openai/codex" ? root : undefined; } catch { return undefined; }
+}
+/**
+ * The native binary behind npm's launcher, where the launcher itself finds
+ * it: the platform package resolved from the launcher's directory (each
+ * node_modules up the tree, which covers one nested in the package and one
+ * hoisted beside it), then the package's own vendor/ directory.
+ */
+function nativeFromLauncher(launcher: string, pkgRoot: string): { found?: string; looked: string[] } {
+  const target = codexTarget();
+  if (!target) return { looked: [] };
+  const tail = path.join("vendor", target.triple, "bin", "codex");
+  const looked: string[] = [];
+  for (let dir = path.dirname(launcher); ; dir = path.dirname(dir)) {
+    if (path.basename(dir) !== "node_modules") looked.push(path.join(dir, "node_modules", target.pkg, tail));
+    if (dir === path.dirname(dir)) break;
+  }
+  looked.push(path.join(pkgRoot, tail));
+  const found = looked.find(file => existsSync(file) && isNative(realpathSync(file)));
+  return { found: found && realpathSync(found), looked };
+}
+/**
+ * The one native Codex executable every probe, run and model listing uses:
+ * PURVIEW_CODEX_BIN when set, else `codex` on PATH. npm's JS launcher is
+ * never run (it does not reliably own the native server group Purview kills
+ * on stop); the native binary inside its package is used instead.
+ */
+function codexBinary(): string {
+  const command = process.env.PURVIEW_CODEX_BIN || "codex";
   const found = command.includes(path.sep) ? command : (process.env.PATH ?? "").split(path.delimiter).map(dir => path.join(dir, command)).find(file => existsSync(file));
   if (!found) throw new Error(`Requires native Codex ${MIN_VERSION} or newer; install it or set PURVIEW_CODEX_BIN to its executable path`);
   const file = realpathSync(found);
-  // Spawning npm's JS launcher does not reliably own the native server group.
-  const fd = openSync(file, "r");
-  const header = Buffer.alloc(4);
-  try { readSync(fd, header, 0, 4, 0); } finally { closeSync(fd); }
-  const magic = header.toString("hex");
-  if (!["7f454c46", "cffaedfe", "cefaedfe", "feedfacf", "feedface", "cafebabe"].includes(magic)) throw new Error("Requires native Codex 0.163.0 executable, not a script launcher");
-  return file;
+  if (isNative(file)) return file;
+  const pkgRoot = codexPackageRoot(file);
+  if (pkgRoot && header(file).toString("latin1").startsWith("#!")) {
+    const { found: native, looked } = nativeFromLauncher(file, pkgRoot);
+    if (native) return native;
+    throw new Error(`Requires native Codex ${MIN_VERSION} executable, not npm's script launcher (${file}); no native binary for ${process.platform} ${process.arch} at ${looked.length ? looked.join(", ") : "any supported location"}. Set PURVIEW_CODEX_BIN to the native binary`);
+  }
+  throw new Error(`Requires native Codex ${MIN_VERSION} executable, not a script launcher (${file}). Set PURVIEW_CODEX_BIN to the native binary`);
 }
 const loginHint = "Manually log in with HOME=<private-home> CODEX_HOME=<private-codex-home> codex login, then retry. Purview never logs in automatically or copies ~/.codex.";
 export type CodexSpawner = (command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv; detached: true; stdio: ["pipe", "pipe", "pipe"] }) => ChildProcessWithoutNullStreams;
@@ -56,10 +109,13 @@ const manifest: HarnessManifest = {
   defaults: { model: "gpt-6.1-sol", effort: "medium" }, capabilities: { resume: true, handoff: false },
 };
 function probe(exec: Exec) {
-  const result = exec(executable(), ["--version"]);
-  const version = result.ok ? acceptedCodexVersion(result.stdout) : undefined;
+  let binary: string | undefined;
+  let problem: string | undefined;
+  try { binary = codexBinary(); } catch (e) { problem = (e as Error).message; }
+  const result = binary ? exec(binary, ["--version"]) : undefined;
+  const version = result?.ok ? acceptedCodexVersion(result.stdout) : undefined;
   return { available: !!version, version,
-    detail: version ? `Codex ${version} (experimental)` : `Requires native Codex ${MIN_VERSION} or newer`,
+    detail: version ? `Codex ${version} (experimental)` : problem ?? `Requires native Codex ${MIN_VERSION} or newer`,
     setupHint: `Install native Codex ${MIN_VERSION} or newer. ${loginHint}` };
 }
 function canResume(session: AgentSession, next: { cwd: string; instructions?: string }) {
@@ -76,8 +132,9 @@ function toml(value: unknown): string {
  * (the caller removes it). Throws on a missing login or ambient config.
  */
 function prepare(stateDir: string, check: () => void = () => {}) {
-  const binary = nativePath();
-  // Packaged native installs keep resources beside bin/. A standalone
+  const binary = codexBinary();
+  // Packaged native installs (an npm platform package's vendor/<triple>/
+  // included) keep resources beside bin/. A standalone
   // override must not accidentally grant its grandparent (possibly /).
   const install = path.dirname(path.dirname(binary));
   const runtimeRoot = path.basename(path.dirname(binary)) === "bin" && install !== path.parse(install).root && existsSync(path.join(install, "codex-package.json")) ? install : binary;
