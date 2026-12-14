@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentEvent, AgentRunRequest, AgentSession } from "../src/agent/types.js";
@@ -14,6 +14,7 @@ vi.mock("../src/agent/review-tools/run.js", () => ({ startReviewTools: async (_r
 import { codexHarness, manifestFromModels, refreshCodexModels, resetCodexModels, setCodexSpawner } from "../src/agent/codex/index.js";
 
 let root: string;
+let temp: string;
 let mode: string;
 let children: ChildProcessWithoutNullStreams[];
 let configurations: any[];
@@ -34,9 +35,10 @@ function terminal(events: AgentEvent[]) { return events.find(e => e.type === "co
 
 beforeEach(() => {
   root = mkdtempSync(path.join(os.tmpdir(), "purview-codex-test-"));
+  temp = mkdtempSync(path.join(os.tmpdir(), "purview-codex-temp-"));
   const store = path.join(root, "agents", "codex", "store");
   mkdirSync(store, { recursive: true }); writeFileSync(path.join(store, "auth.json"), "{}");
-  vi.stubEnv("PURVIEW_CODEX_BIN", process.execPath); vi.stubEnv("PURVIEW_CODEX_HOME", "");
+  vi.stubEnv("PURVIEW_CODEX_BIN", process.execPath); vi.stubEnv("PURVIEW_CODEX_HOME", ""); vi.stubEnv("TMPDIR", temp);
   tools.closed = 0; tools.started = 0; mode = "ok"; children = []; configurations = []; launchDirectories = [];
   setCodexSpawner((_command, args, options) => {
     expect(options.env.HOME).toBe(path.join(root, "agents", "codex", "home"));
@@ -94,7 +96,7 @@ beforeEach(() => {
     const child = spawn(process.execPath, ["-e", script], options); children.push(child); return child;
   });
 });
-afterEach(() => { resetCodexModels(); setCodexSpawner(null); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { resetCodexModels(); setCodexSpawner(null); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); rmSync(temp, { recursive: true, force: true }); });
 
 describe("experimental Codex harness", () => {
   it("probes the minimum version and newer through the supplied Exec", () => {
@@ -156,9 +158,14 @@ describe("experimental Codex harness", () => {
     expect(children).toHaveLength(0);
   });
   it("refuses project config above its private cwd before starting Codex", async () => {
-    mkdirSync(path.join(root, ".codex")); writeFileSync(path.join(root, ".codex", "config.toml"), "");
+    mkdirSync(path.join(temp, ".codex")); writeFileSync(path.join(temp, ".codex", "config.toml"), "");
     expect(terminal(await collect(codexHarness.run(request())))).toMatchObject({ ok: false, error: expect.stringContaining("Unsafe ambient project") });
     expect(children).toHaveLength(0);
+  });
+  it("works in the system temp dir, so a ~/.codex above the state dir does not stop it", async () => {
+    mkdirSync(path.join(root, ".codex")); writeFileSync(path.join(root, ".codex", "config.toml"), 'model="other"');
+    expect(terminal(await collect(codexHarness.run(request())))).toMatchObject({ ok: true });
+    expect(path.dirname(launchDirectories[0])).toBe(realpathSync(temp));
   });
   it("reports spawn failure once and still revokes tools", async () => {
     setCodexSpawner(() => { throw new Error("SECRET_AUTH_ERROR"); });

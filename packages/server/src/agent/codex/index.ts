@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
+import os from "node:os";
 import path from "node:path";
 import { stateRoot } from "@reviewer/core";
 import { startReviewTools } from "../review-tools/run.js";
@@ -89,7 +90,10 @@ function prepare(stateDir: string, check: () => void = () => {}) {
   // Never merge ambient private configuration: unknown future keys can grant tools.
   if (existsSync(path.join(codexHome, "config.toml")) && readFileSync(path.join(codexHome, "config.toml"), "utf8").trim()) throw new Error("Unsafe ambient Codex config; use a separately authenticated empty store");
   if (!existsSync(path.join(codexHome, "auth.json"))) throw new Error(`Codex login required. Private HOME=${home}; CODEX_HOME=${codexHome}. ${loginHint}`);
-  const neutral = realpathSync(mkdtempSync(path.join(root, "run-")));
+  // Under the system temp dir, not the state dir: the state dir usually sits
+  // in the home folder, where the person's own ~/.codex/config.toml would be
+  // a project config above the working directory.
+  const neutral = realpathSync(mkdtempSync(path.join(realpathSync(os.tmpdir()), "purview-codex-")));
   try {
     for (let dir = neutral; ; dir = path.dirname(dir)) {
       if (existsSync(path.join(dir, ".codex", "config.toml"))) throw new Error("Unsafe ambient project Codex config above private working directory");
