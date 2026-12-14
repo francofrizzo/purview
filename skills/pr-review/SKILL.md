@@ -464,6 +464,12 @@ Rules — the first three are **enforced by the CLI**, which rejects the whole p
   docs). Send it only when that differs from alphabetical order for a reason; files you
   leave out follow the listed ones in diff order, and a path the unit's hunks do not
   touch is dropped. Without it, Purview shows the heart's files first.
+- `files` (a list of paths) holds the files triage marks `no hunks`: a pure rename, a
+  binary, a mode change. They have no hunk to cover, so list each one's path in the unit
+  it belongs to (a rename with the unit that renames it, often the one fixing its
+  imports). Nothing is refused for leaving one out, but `set-analysis` and `set-units`
+  list the ones still in no unit; a path that has hunks, is generated or is in two units
+  is refused. A patch sends the unit's whole `files` list.
 - Risk flags can push `attention` up (see RUBRIC.md attention ladder) even for a unit
   that would otherwise be skim/skip — e.g. a one-line change to an auth check is
   must-read regardless of its size.

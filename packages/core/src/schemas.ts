@@ -387,6 +387,16 @@ export const ReviewUnitBaseSchema = z.object({
    */
   fileOrder: z.array(z.string().min(1)).optional(),
   /**
+   * Files of the revision with no hunks (a pure rename, a binary, a mode
+   * change) that belong to this unit, as paths. A unit's `hunks` cannot hold
+   * them, so this is their membership. Optional: absent, the unit holds
+   * none. The reducer keeps it to files of the current revision that still
+   * have no hunks and are not generated, one unit per file (the first by
+   * order), and removes the key when nothing is left; a patch sends the
+   * whole list. They are nothing to read: no viewed state, no progress.
+   */
+  files: z.array(z.string().min(1)).optional(),
+  /**
    * What each later revision changed in this unit, oldest first, one entry per
    * revision. Optional like `findings`. Grown by `changelogEntry` on a unit
    * patch (see ReviewUnitPatchSchema); carried through migration and kept on

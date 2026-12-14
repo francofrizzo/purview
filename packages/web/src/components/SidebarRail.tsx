@@ -3,7 +3,7 @@ import { attentionColor, attentionSoftBg } from "./Chips";
 import { unitProgress } from "../lib/diffModel";
 import { workUnits } from "../lib/generated";
 import { unitDisplayOrder } from "../lib/unitOrder";
-import { UNPLACED_ID, unplacedHunkIds } from "../lib/unplaced";
+import { UNPLACED_ID, unplacedFiles, unplacedHunkIds } from "../lib/unplaced";
 import { IconChevron, IconGenerated } from "./icons";
 import { UiText } from "./UiText";
 
@@ -35,6 +35,7 @@ export function SidebarRail({
   // Same rule as the full sidebar's group: only alongside real units.
   // The generated unit alone (built before any analysis) does not count.
   const unplaced = workUnits(ordered).length ? unplacedHunkIds(detail) : [];
+  const unplacedFileCount = workUnits(ordered).length ? unplacedFiles(detail).length : 0;
   return (
     <div className="sidebar-rail-scroll flex h-full flex-col items-center overflow-y-auto overflow-x-hidden py-1.5">
       <button
@@ -95,10 +96,11 @@ export function SidebarRail({
               </button>
             );
           })}
-          {unplaced.length ? (
+          {unplaced.length || unplacedFileCount ? (
             <UnplacedCell
               detail={detail}
               hunkIds={unplaced}
+              fileCount={unplacedFileCount}
               selected={selectedUnitId === UNPLACED_ID}
               match={Boolean(matchCounts?.get(UNPLACED_ID))}
               onSelect={() => onSelect(UNPLACED_ID)}
@@ -120,18 +122,24 @@ export function SidebarRail({
 function UnplacedCell({
   detail,
   hunkIds,
+  fileCount,
   selected,
   match,
   onSelect,
 }: {
   detail: PrDetail;
   hunkIds: string[];
+  /** files with no hunks in no unit */
+  fileCount: number;
   selected: boolean;
   match: boolean;
   onSelect: () => void;
 }) {
   const viewed = hunkIds.filter((id) => detail.state.hunks[id]?.viewed).length;
-  const label = `Not in any unit — ${viewed}/${hunkIds.length} hunks`;
+  const label = `Not in any unit — ${[
+    hunkIds.length ? `${viewed}/${hunkIds.length} hunks` : "",
+    fileCount ? `${fileCount} ${fileCount === 1 ? "file" : "files"} with no line changes` : "",
+  ].filter(Boolean).join(", ")}`;
   return (
     <button
       type="button"

@@ -9,13 +9,24 @@
  * Husks (`state.removedUnits`) never cover anything: their hunks left the PR.
  */
 
-import { isRemovedUnit, type PrDetail } from "../api/types";
+import { isRemovedUnit, type FileEntry, type PrDetail } from "../api/types";
+import { filesOf } from "./units";
 
 /**
  * Reserved selection id for the pseudo-unit. Real unit ids are the skill's
  * kebab-case slugs, so the underscores can never collide with one.
  */
 export const UNPLACED_ID = "__unplaced__";
+
+/**
+ * Files with no hunks (a pure rename, a binary, a mode change) no live unit
+ * holds in its `files`, in file order. Generated ones are Purview's and never
+ * unplaced.
+ */
+export function unplacedFiles(detail: Pick<PrDetail, "files" | "state">): FileEntry[] {
+  const held = new Set(detail.state.units.filter((u) => !isRemovedUnit(u)).flatMap(filesOf));
+  return detail.files.files.filter((f) => f.hunks.length === 0 && !f.generated && !held.has(f.path));
+}
 
 /** Unplaced hunk ids, in file order (the order the files view shows them). */
 export function unplacedHunkIds(detail: Pick<PrDetail, "files" | "state">): string[] {

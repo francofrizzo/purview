@@ -171,8 +171,10 @@ export function renderTriage(filesJson: FilesJson, opts: RenderTriageOptions = {
       ? `${file.oldPath} -> ${file.path}`
       : file.path;
 
+    // No hunk to put in a unit: the file itself goes in one, by path.
+    const place = file.hunks.length === 0 && !file.generated ? "   no hunks: list the path in its unit's `files`" : "";
     if (file.binary) {
-      out.push(`${nameLine}   ${file.status}   binary${hintSuffix}`);
+      out.push(`${nameLine}   ${file.status}   binary${hintSuffix}${place}`);
       continue;
     }
 
@@ -180,7 +182,7 @@ export function renderTriage(filesJson: FilesJson, opts: RenderTriageOptions = {
     const removed = file.hunks.reduce((n, h) => n + h.removedLines.length, 0);
     out.push(
       `${nameLine}   ${file.status}   ${file.hunks.length} hunk${file.hunks.length === 1 ? "" : "s"}   ` +
-        `+${added} -${removed}${hintSuffix}`,
+        `+${added} -${removed}${hintSuffix}${place}`,
     );
 
     for (const hunk of file.hunks) {

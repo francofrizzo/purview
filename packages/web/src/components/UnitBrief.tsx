@@ -8,7 +8,7 @@ import { changeMix, fileChangeKind, formatShare } from "../lib/changeMix";
 import { useExperiment } from "../lib/experiments";
 import { useSettings, type UnitDetail } from "../lib/settings";
 import { noteFor } from "../lib/shape";
-import { heartOf, heartSegments, hunkIdsOf } from "../lib/units";
+import { filesOf, heartOf, heartSegments, hunkIdsOf } from "../lib/units";
 import { CHANGE_LOOK, ChangeBar, FileKindIcon } from "./ChangeMix";
 import { AttentionIcon, FileStatusBadge } from "./Chips";
 import { FindingList } from "./Findings";
@@ -31,7 +31,10 @@ const removed = (h: Hunk) => h.removedLines?.length ?? (h.lines ?? []).filter((l
 export interface UnitFile {
   path: string;
   status?: FileEntry["status"];
-  firstHunkId: string;
+  /** absent on a file with no hunks (`bare`): there is nothing to jump to */
+  firstHunkId?: string;
+  /** a file with no hunks, held through the unit's `files` */
+  bare?: { oldPath?: string; binary?: boolean };
   /** the hunks to read: skippable ones count toward nothing */
   hunks: number;
   viewed: number;
@@ -42,7 +45,7 @@ export interface UnitFile {
 
 /**
  * The unit's files, in the order the pane reads them (see orderUnitHunks),
- * each with its share of the unit's hunks.
+ * each with its share of the unit's hunks, then its files with no hunks.
  */
 export function unitFiles(detail: PrDetail, unit: ReviewUnit): UnitFile[] {
   const skip = skippedIds(unit);
@@ -52,7 +55,7 @@ export function unitFiles(detail: PrDetail, unit: ReviewUnit): UnitFile[] {
     entry.hunks.push(hunk);
     byFile.set(file.path, entry);
   }
-  return [...byFile.values()].map(({ file, hunks: hs }) => {
+  return [...byFile.values()].map(({ file, hunks: hs }): UnitFile => {
     const toRead = hs.filter((h) => !skip.has(h.id));
     return {
       path: file.path,
@@ -64,7 +67,31 @@ export function unitFiles(detail: PrDetail, unit: ReviewUnit): UnitFile[] {
       removed: hs.reduce((n, h) => n + removed(h), 0),
       generated: Boolean(file.generated),
     };
-  });
+  }).concat(bareFiles(detail.files.files, filesOf(unit)));
+}
+
+/** Files with no hunks as file-list rows: no hunks, no lines, nothing to jump to. */
+export function bareFiles(files: FileEntry[], paths: Iterable<string>): UnitFile[] {
+  const want = new Set(paths);
+  return files
+    .filter((f) => want.has(f.path) && f.hunks.length === 0)
+    .map((f) => ({
+      path: f.path,
+      status: f.status,
+      bare: { oldPath: f.oldPath, binary: f.binary },
+      hunks: 0,
+      viewed: 0,
+      added: 0,
+      removed: 0,
+      generated: Boolean(f.generated),
+    }));
+}
+
+/** What a file with no hunks changed, for its tooltip. */
+export function bareChange(f: UnitFile): string {
+  if (f.bare?.binary) return "Binary file: no lines to show";
+  if (f.status === "renamed" && f.bare?.oldPath) return `Renamed from ${f.bare.oldPath}, no line changes`;
+  return "No line changes";
 }
 
 /** "+34 −3", each side in its diff colour; nothing for a zero. */
@@ -88,22 +115,43 @@ export function UnitFileList({
   unit: ReviewUnit;
   onJump: (hunkId: string) => void;
 }) {
-  const files = unitFiles(detail, unit);
+  return <FileRows detail={detail} files={unitFiles(detail, unit)} onJump={onJump} testId="unit-files" />;
+}
+
+/**
+ * File rows: a file with hunks is a jump to its first one; a file with none
+ * (a pure rename, a binary) is a plain row saying what changed.
+ */
+export function FileRows({
+  detail,
+  files,
+  onJump,
+  testId,
+}: {
+  detail: PrDetail;
+  files: UnitFile[];
+  onJump?: (hunkId: string) => void;
+  testId: string;
+}) {
   return (
-    <ul className="-ml-1.5 -mr-1.5 flex flex-col" data-testid="unit-files">
+    <ul className="-ml-1.5 -mr-1.5 flex flex-col" data-testid={testId}>
       {files.map((f) => {
         const slash = f.path.lastIndexOf("/");
         const name = f.path.slice(slash + 1);
         const dir = slash > 0 ? f.path.slice(0, slash) : "";
         const read = f.hunks > 0 && f.viewed === f.hunks;
         const note = noteFor(detail.state.fileNotes, f.path);
+        const tip = [f.path, f.bare ? bareChange(f) : null, note].filter(Boolean).join(" — ");
+        const firstHunkId = f.firstHunkId;
         return (
           <li key={f.path}>
             <button
               type="button"
-              onClick={() => onJump(f.firstHunkId)}
-              data-tip={note ? `${f.path} — ${note}` : f.path}
-              className="flex w-full items-baseline gap-2 rounded px-1.5 py-0.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
+              disabled={!firstHunkId || !onJump}
+              onClick={() => firstHunkId && onJump?.(firstHunkId)}
+              data-tip={tip}
+              data-bare={f.bare ? "true" : undefined}
+              className="flex w-full items-baseline gap-2 rounded px-1.5 py-0.5 text-left transition-colors enabled:hover:bg-[var(--bg-hover)]"
             >
               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <FileStatusBadge status={f.status} />
@@ -120,7 +168,13 @@ export function UnitFileList({
                   {dir}
                 </span>
               </span>
-              <LineDelta added={f.added} removed={f.removed} />
+              {f.bare ? (
+                <span className="flex-none text-2xs" style={{ color: "var(--fg-faint)" }}>
+                  <UiText>{f.bare.binary ? "binary" : "no line changes"}</UiText>
+                </span>
+              ) : (
+                <LineDelta added={f.added} removed={f.removed} />
+              )}
               {read ? (
                 <IconCheck width={11} height={11} style={{ color: "var(--ok)" }} className="flex-none self-center" />
               ) : null}

@@ -169,6 +169,8 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
       ...(fromScratch ? {} : { summary: state.summary, concepts: state.concepts, fileNotes: state.fileNotes,
         behaviorChanges: state.behaviorChanges, ...(architectureOn ? { architecture: state.architecture } : {}) }),
       generatedFiles: files.filter(f => f.generated).map(f => f.path),
+      // No hunk to cover: each goes in a unit's `files`, by path.
+      filesWithoutHunks: files.filter(f => !f.generated && f.hunks.length === 0).map(f => ({ path: f.path, oldPath: f.oldPath, status: f.status, binary: f.binary || undefined })),
       corrections: state.corrections,
       files: page("review_context", args, files.filter(f => !f.generated).flatMap(f => f.hunks.map(h => ({
         path: f.path, oldPath: f.oldPath, id: h.id, header: h.header, added: h.addedLines.length, removed: h.removedLines.length, tag: tag(f.path, h),

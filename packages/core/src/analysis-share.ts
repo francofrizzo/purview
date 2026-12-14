@@ -183,18 +183,28 @@ export function applyAnalysisImport(
       .flatMap((f) => f.hunks.map((h) => h.id)),
   );
 
+  // Files without hunks travel by path: kept where this revision has them, still without hunks.
+  const bare = new Set(
+    readFilesJson(key, state.currentRevision, root)
+      .files.filter((f) => !f.generated && f.hunks.length === 0)
+      .map((f) => f.path),
+  );
+
   let unitsDropped = 0;
   const matched = new Set<string>();
   const units = [];
   for (const unit of envelope.units) {
     if (isGeneratedUnit(unit)) continue;
     const hunks = unit.hunks.filter((h) => currentIds.has(h.id));
-    if (hunks.length === 0) {
+    const files = (unit.files ?? []).filter((p) => bare.has(p));
+    if (hunks.length === 0 && files.length === 0) {
       unitsDropped++;
       continue;
     }
     for (const h of hunks) matched.add(h.id);
-    units.push({ ...unit, hunks });
+    const { files: _files, ...rest } = unit;
+    void _files;
+    units.push(files.length ? { ...rest, hunks, files } : { ...rest, hunks });
   }
 
   const unassigned = [...currentIds].filter((id) => !matched.has(id));

@@ -25,6 +25,11 @@ export function labelOf(unit: Pick<ReviewUnit, "hunks">, hunkId: string): string
   return unit.hunks.find((h) => h.id === hunkId)?.label;
 }
 
+/** The unit's files with no hunks (see ReviewUnit.files), in list order. */
+export function filesOf(unit: Pick<ReviewUnit, "files">): string[] {
+  return unit.files ?? [];
+}
+
 /** Bare entries for a list of ids: membership and nothing else. */
 export function hunkEntries(ids: Iterable<string>): HunkEntry[] {
   return [...ids].map((id) => ({ id }));

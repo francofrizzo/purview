@@ -6,7 +6,7 @@ import { filterUnits, hiddenHint } from "../lib/unitFilter";
 import { workUnits } from "../lib/generated";
 import { commonRiskFlags } from "../lib/risks";
 import { unitDisplayNumbers, unitDisplayOrder } from "../lib/unitOrder";
-import { UNPLACED_ID, unplacedHunkIds } from "../lib/unplaced";
+import { UNPLACED_ID, unplacedFiles, unplacedHunkIds } from "../lib/unplaced";
 import { AttentionIcon, KindChip, ProgressRing, UnitNumber, ViewedBox } from "./Chips";
 import { LineDelta, unitFiles } from "./UnitBrief";
 import { UnitChangelog } from "./UnitChangelog";
@@ -15,7 +15,7 @@ import { InlineMarkdown } from "./Markdown";
 import { UiText } from "./UiText";
 
 export const UNPLACED_TITLE =
-  "Hunks the analysis hasn't placed in a unit yet, usually new commits since the last analysis";
+  "Hunks and files the analysis hasn't placed in a unit yet, usually new commits since the last analysis";
 
 const GROUPS: { attention: Attention; label: string; defaultOpen: boolean }[] = [
   { attention: "must-read", label: "Must read", defaultOpen: true },
@@ -114,6 +114,7 @@ export function UnitSidebar({
   // analysis banner already tells that story — so the group only appears
   // alongside real units.
   const unplaced = analyzed ? unplacedHunkIds(detail) : [];
+  const unplacedFileCount = analyzed ? unplacedFiles(detail).length : 0;
 
   const totalHidden = hide
     ? filterUnits(units, { hide, isFullyViewed, selectedId: selectedUnitId }).hidden
@@ -203,10 +204,11 @@ export function UnitSidebar({
           </section>
         );
       })}
-      {unplaced.length && (!onlyUnitIds || onlyUnitIds.has(UNPLACED_ID)) ? (
+      {(unplaced.length || unplacedFileCount) && (!onlyUnitIds || onlyUnitIds.has(UNPLACED_ID)) ? (
         <UnplacedGroup
           detail={detail}
           hunkIds={unplaced}
+          fileCount={unplacedFileCount}
           selected={selectedUnitId === UNPLACED_ID}
           onSelect={() => onSelect(UNPLACED_ID)}
           matches={matchCounts?.get(UNPLACED_ID)}
@@ -226,12 +228,15 @@ export function UnitSidebar({
 function UnplacedGroup({
   detail,
   hunkIds,
+  fileCount,
   selected,
   onSelect,
   matches,
 }: {
   detail: PrDetail;
   hunkIds: string[];
+  /** files with no hunks in no unit: listed when the group is open, nothing to read */
+  fileCount: number;
   selected: boolean;
   onSelect: () => void;
   matches?: number;
@@ -255,11 +260,13 @@ function UnplacedGroup({
           style={{ borderColor: "var(--fg-faint)" }}
         />
         <UiText>Not in any unit</UiText>
-        <span>({hunkIds.length})</span>
+        <span>({hunkIds.length + fileCount})</span>
         {matches ? <MatchBadge count={matches} /> : null}
-        <span className="ml-auto tabular-nums">
-          {viewed}/{hunkIds.length}
-        </span>
+        {hunkIds.length ? (
+          <span className="ml-auto tabular-nums">
+            {viewed}/{hunkIds.length}
+          </span>
+        ) : null}
       </button>
     </section>
   );

@@ -29,7 +29,7 @@ import { parseDiff } from "./parse-diff.js";
 import { architectureQuoteProblems, type Architecture } from "./architecture.js";
 import { analysisJobPath, commentsPath, prDir, repoKeyOf, stateRoot, type PrKey } from "./paths.js";
 import { nextRevisionNumber, priorRevisions } from "./reducer.js";
-import { planUnitPatches, remainingWork, resolveHunkRef, type RemainingWork, type UnitPatchRequest } from "./unit-patch.js";
+import { planUnitPatches, remainingWork, resolveHunkRef, unitFileIssues, type RemainingWork, type UnitPatchRequest } from "./unit-patch.js";
 import {
   appendEvent,
   appendEvents,
@@ -978,6 +978,15 @@ export function setAnalysis(
           `belongs to exactly one unit (or "unassigned"):\n  ` +
           dupes.map((d) => `${d.hunkId}: ${d.owners.join(", ")}`).join("\n  "),
       );
+    }
+    // Files without hunks are placed by path; one missing is left to the
+    // remaining work (`filesToPlace`), a wrong or doubled one is refused.
+    const fileProblems = analysis.units.flatMap((u) => unitFileIssues(state, u.files ?? []).map((p) => `${u.id}: ${p}`));
+    const fileOwners = new Map<string, string[]>();
+    for (const u of analysis.units) for (const p of new Set(u.files ?? [])) fileOwners.set(p, [...(fileOwners.get(p) ?? []), u.id]);
+    for (const [p, owners] of fileOwners) if (owners.length > 1) fileProblems.push(`file "${p}" is in more than one unit: ${owners.join(", ")}`);
+    if (fileProblems.length > 0) {
+      throw new Error(`A unit's files list is invalid:\n  ` + fileProblems.join("\n  "));
     }
     assertShape(analysis, { ...revisionPaths(key, state, root), unitIds: new Set(analysis.units.map((u) => u.id)), checkout: opts.checkout });
   }

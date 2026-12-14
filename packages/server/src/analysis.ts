@@ -25,6 +25,7 @@ import {
   type PrKey,
   type State,
   analysisUnits,
+  filesToPlace,
   needsClassification,
   GENERATED_UNIT_ID,
   isImportOnlyHunk,
@@ -360,8 +361,16 @@ export function hunksToClassifyNote(
 ): string {
   const keyStr = keyToString(key);
   const needs = needsClassification(state);
+  const bare = filesToPlace(state);
+  const place = bare.length
+    ? [
+        `FILES TO PLACE (${bare.length} with no hunks, in no unit): list each path in the \`files\` of the unit it belongs to (a unit patch sends its whole \`files\` list):`,
+        ...bare.slice(0, 150).map((p) => `  ${p}`),
+        ...(bare.length > 150 ? [`  … ${bare.length - 150} more`] : []),
+      ]
+    : [];
   if (needs.length === 0) {
-    return "HUNKS TO CLASSIFY: none — every hunk of this revision is already in a unit or explicitly unassigned.";
+    return ["HUNKS TO CLASSIFY: none — every hunk of this revision is already in a unit or explicitly unassigned.", ...place].join("\n");
   }
   const byId = new Map<string, { header: string; added: number; removed: number; imp: boolean }>();
   let renames = new Map<string, string>();
@@ -390,6 +399,7 @@ export function hunksToClassifyNote(
     ...(needs.length > MAX ? [`  … ${needs.length - MAX} more — \`${cmd} show ${keyStr} --needs\` covers them all`] : []),
     `Fetch all of their bodies in ONE call: \`${cmd} show ${keyStr} --needs\` (add any other selectors you need`,
     `to the same call). \`${cmd} triage ${keyStr}\` is still there if you want the whole-PR overview.`,
+    ...place,
   ].join("\n");
 }
 
@@ -606,6 +616,7 @@ export function analysisPrompt(
           "Write `behaviorChanges` always (WRITING.md, 'Behavior changes'): the behaviors the PR changes, or `[]` when it changes none.",
           "Give a unit a `diagram` only where its logic is a sequence across components, a state machine or data relationships prose struggles with (WRITING.md, 'Unit diagrams'): most units none, a few per PR at most.",
           "Every hunk id the triage lists must be covered by a unit or listed in \"unassigned\".",
+          "A file triage marks `no hunks` (a pure rename, a binary, a mode change) has nothing to cover: list its path in the `files` of the unit it belongs to (a rename with the unit that renames it).",
           "Generated files and lockfiles (triage's GENERATED line) are already in Purview's own",
           `\`${GENERATED_UNIT_ID}\` unit: leave their hunks out, don't read them, and don't use that unit id.`,
         ].join(" "),

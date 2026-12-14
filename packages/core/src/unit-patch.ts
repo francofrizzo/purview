@@ -4,7 +4,7 @@ import { GENERATED_UNIT_ID, isGeneratedUnit } from "./generated.js";
 import { hunkListIssues, isRemovedUnit } from "./schemas.js";
 import type { FileDiff, HunkEntry, NewEvent, ReviewUnit, ReviewUnitPatch, ReviewerEvent, State } from "./schemas.js";
 import { NewReviewUnitSchema, ReviewUnitPatchSchema } from "./schemas.js";
-import { derivedRiskFlags, heartOf, hunkIdsOf, skipOf, upsertHunks } from "./units.js";
+import { derivedRiskFlags, filesOf, heartOf, hunkIdsOf, skipOf, upsertHunks } from "./units.js";
 import { upcastUnitPatch } from "./upcast.js";
 
 /**
@@ -78,6 +78,33 @@ function asEntryList(v: unknown, field: string, unitId: string, errors: string[]
   return out;
 }
 
+/**
+ * What is wrong with a unit's `files` (ReviewUnit.files) for this revision:
+ * a path that is not a file of it, one that has hunks (those go in `hunks`),
+ * a generated one, or one listed twice.
+ */
+export function unitFileIssues(state: Pick<State, "files" | "generated" | "currentRevision">, files: readonly string[]): string[] {
+  const out: string[] = [];
+  const generated = new Set(state.generated.map((g) => g.path));
+  const seen = new Set<string>();
+  for (const path of files) {
+    const f = state.files.find((x) => x.path === path);
+    if (seen.has(path)) out.push(`file "${path}" is listed twice`);
+    else if (!f) out.push(`file "${path}" is not a file of revision ${state.currentRevision}`);
+    else if (generated.has(path)) out.push(`file "${path}" is generated: Purview keeps it in its "${GENERATED_UNIT_ID}" unit`);
+    else if (f.hunkIds.length > 0) out.push(`file "${path}" has hunks: put them in \`hunks\` (\`files\` is only for files with none)`);
+    seen.add(path);
+  }
+  return out;
+}
+
+/** Files of the current revision with no hunks, not generated and in no unit, in file order. */
+export function filesToPlace(state: Pick<State, "units" | "files" | "generated">): string[] {
+  const generated = new Set(state.generated.map((g) => g.path));
+  const placed = new Set(state.units.filter((u) => !isRemovedUnit(u)).flatMap(filesOf));
+  return state.files.filter((f) => f.hunkIds.length === 0 && !generated.has(f.path) && !placed.has(f.path)).map((f) => f.path);
+}
+
 export function planUnitPatches(state: State, requests: UnitPatchRequest[]): PlannedUnitPatches {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -86,6 +113,8 @@ export function planUnitPatches(state: State, requests: UnitPatchRequest[]): Pla
   const seen = new Set<string>();
   // unitId -> the hunk ids it will hold after the batch (patched units only)
   const finalHunks = new Map<string, string[]>();
+  // unitId -> the files without hunks it will hold after the batch (units whose patch sends `files`)
+  const finalFiles = new Map<string, string[]>();
   const planned: { unitId: string; patch: ReviewUnitPatch; existing?: ReviewUnit; note?: string }[] = [];
 
   for (const req of requests) {
@@ -169,6 +198,9 @@ export function planUnitPatches(state: State, requests: UnitPatchRequest[]): Pla
       hunks = next;
     }
     const payload: Record<string, unknown> = hunks !== undefined ? { ...rest, hunks } : rest;
+    if (Array.isArray(rest.files) && rest.files.every((p) => typeof p === "string")) {
+      for (const issue of unitFileIssues(state, rest.files as string[])) errors.push(`unit "${unitId}": ${issue}`);
+    }
 
     if (hunks) {
       const ids = hunkIdsOf({ hunks });
@@ -216,6 +248,7 @@ export function planUnitPatches(state: State, requests: UnitPatchRequest[]): Pla
     }
     patch.riskFlags = derivedRiskFlags({ hunks: patch.hunks ?? existing?.hunks ?? [], riskFlags: existing?.riskFlags ?? [] });
     if (patch.hunks) finalHunks.set(unitId, hunkIdsOf({ hunks: patch.hunks }));
+    if (patch.files) finalFiles.set(unitId, patch.files);
     planned.push({ unitId, patch, existing, note: req.note });
   }
 
@@ -240,6 +273,24 @@ export function planUnitPatches(state: State, requests: UnitPatchRequest[]): Pla
           `one (to move one, remove it from its current unit in the same batch, e.g. ` +
           `{"id": "<old unit>", "removeHunkIds": [...]}):\n  ` +
           clashes.map(([h, list]) => `${h}: ${list.join(", ")}`).join("\n  "),
+      );
+    }
+  }
+
+  // Files without hunks belong to one unit too, judged the same way.
+  if (errors.length === 0 && finalFiles.size > 0) {
+    const owners = new Map<string, string[]>();
+    const units = [
+      ...state.units.filter((u) => !isRemovedUnit(u)).map((u) => ({ id: u.id, files: finalFiles.get(u.id) ?? filesOf(u) })),
+      ...[...finalFiles].filter(([id]) => !state.units.some((u) => u.id === id)).map(([id, files]) => ({ id, files })),
+    ];
+    for (const u of units) for (const p of u.files) owners.set(p, [...(owners.get(p) ?? []), u.id]);
+    const clashes = [...owners].filter(([p, list]) => list.length > 1 && list.some((id) => finalFiles.get(id)?.includes(p)));
+    if (clashes.length > 0) {
+      errors.push(
+        `${clashes.length} file(s) would belong to more than one unit; each belongs to exactly one ` +
+          `(to move one, send the old unit's \`files\` without it in the same batch):\n  ` +
+          clashes.map(([p, list]) => `${p}: ${list.join(", ")}`).join("\n  "),
       );
     }
   }
@@ -365,6 +416,7 @@ export function renderUnits(
     for (const g of hunkIdsByFile(ids, state.files, short)) {
       out.push(`    ${g.path}: ${g.ids.join(" ")}`);
     }
+    if (filesOf(u).length) out.push(`    files without hunks: ${filesOf(u).join(", ")}`);
   }
   return { text: out.join("\n") + "\n", unknown };
 }
@@ -375,6 +427,8 @@ export interface RemainingWork {
   revision: number;
   /** hunks in no unit and not explicitly unassigned */
   needsClassification: { id: string; file: string }[];
+  /** files with no hunks in no unit (see `filesToPlace`) */
+  filesToPlace: string[];
   /** live units `changes` lists that no patch touched since this revision/run began; undefined when there is no migration to compare */
   unpatchedChanged?: { id: string; title: string }[];
 }
@@ -398,7 +452,11 @@ export function remainingWork(
   events: ReviewerEvent[],
   files: { previous?: FileDiff[]; current?: FileDiff[] },
 ): RemainingWork {
-  const out: RemainingWork = { revision: state.currentRevision, needsClassification: needsClassification(state) };
+  const out: RemainingWork = {
+    revision: state.currentRevision,
+    needsClassification: needsClassification(state),
+    filesToPlace: filesToPlace(state),
+  };
   const report = state.lastMigration;
   if (!report || report.revision !== state.currentRevision) return out;
   let since = -1;
@@ -433,6 +491,15 @@ export function formatRemaining(rw: RemainingWork): string {
     const short = shortIds(rw.needsClassification.map((h) => h.id));
     const shown = rw.needsClassification.slice(0, 40);
     lines.push(`Still needs classification (${n}): ` + shown.map((h) => `${short(h.id)} ${h.file}`).join("; ") + (n > shown.length ? `; … ${n - shown.length} more` : ""));
+  }
+  const files = rw.filesToPlace;
+  if (files.length > 0) {
+    const shown = files.slice(0, 40);
+    lines.push(
+      `Files with no hunks in no unit (${files.length}; put each in its unit's \`files\`): ` +
+        shown.join("; ") +
+        (files.length > shown.length ? `; … ${files.length - shown.length} more` : ""),
+    );
   }
   if (rw.unpatchedChanged !== undefined) {
     const u = rw.unpatchedChanged;

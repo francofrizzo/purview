@@ -1,6 +1,6 @@
 import { CHANGELOG_TEXT_MAX, STATE_SHAPE_VERSION, isRemovedUnit } from "./schemas.js";
 import { GENERATED_UNIT_ID, buildGeneratedUnit, isGeneratedUnit } from "./generated.js";
-import { hunkIdsOf, normalizeHunks, skipOf, toHunkEntry, upsertHunks } from "./units.js";
+import { filesOf, holdsAnything, hunkIdsOf, normalizeHunks, skipOf, toHunkEntry, upsertHunks } from "./units.js";
 import { upcastEvent } from "./upcast.js";
 import type { Architecture } from "./architecture.js";
 import type {
@@ -38,9 +38,9 @@ function freshHunkState(): HunkState {
   return { viewed: false, changedSinceViewed: false };
 }
 
-/** A unit given hunks again is no longer a husk. */
+/** A unit given hunks (or files without any) again is no longer a husk. */
 function reviveIfPopulated(unit: ReviewUnit): ReviewUnit {
-  if (unit.hunks.length === 0) return unit;
+  if (!holdsAnything(unit)) return unit;
   if (!isRemovedUnit(unit) && unit.readBeforeRemoval === undefined) return unit;
   const next = { ...unit };
   delete next.removedAtRevision;
@@ -166,7 +166,7 @@ function applyGenerated(state: State): void {
       continue;
     }
     const hunks = u.hunks.filter((h) => !gen.has(h.id));
-    if (hunks.length > 0) others.push({ ...u, hunks });
+    if (holdsAnything({ hunks, files: u.files })) others.push({ ...u, hunks });
   }
   if (genIds.length > 0) {
     const order = others.reduce((m, u) => Math.max(m, u.order + 1), 0);
@@ -299,7 +299,7 @@ function applyEventInPlace(state: State, event: ReviewerEvent): State {
       // Re-adding the *same* revision keeps it, so a replayed event is a no-op.
       state.units = state.units.filter(
         (u) =>
-          !(isRemovedUnit(u) && u.hunks.length === 0 && u.removedAtRevision !== event.revision),
+          !(isRemovedUnit(u) && !holdsAnything(u) && u.removedAtRevision !== event.revision),
       );
 
       const previousHunks = state.hunks;
@@ -467,9 +467,16 @@ function applyEventInPlace(state: State, event: ReviewerEvent): State {
             return entry;
           });
         };
+        // A file without hunks stays in its unit while it still has none.
+        const bare = new Set(event.files.filter((f) => f.hunkIds.length === 0).map((f) => f.path));
         state.units = state.units.map((u) => {
           const keepFindings = u.findings?.length ? findingsSurvive(u) : false;
           const next: ReviewUnit = normalizeHunks({ ...u, hunks: u.hunks.flatMap(remapEntry) });
+          if (u.files) {
+            const files = u.files.filter((p) => bare.has(p));
+            if (files.length) next.files = files;
+            else delete next.files;
+          }
           if (!keepFindings) delete next.findings;
           else next.findings = shiftCitations(next.findings!, u.hunks.flatMap((h) => movedByOldId.get(h.id) ?? []));
           // Every hunk of the unit left the PR: keep it as a visible husk for
@@ -477,7 +484,7 @@ function applyEventInPlace(state: State, event: ReviewerEvent): State {
           // reader sees the decision was dropped rather than it vanishing.
           // `readBeforeRemoval` is judged on the hunk states *before* this
           // revision — afterwards those hunks no longer exist.
-          if (u.hunks.length > 0 && next.hunks.length === 0) {
+          if (holdsAnything(u) && !holdsAnything(next)) {
             next.removedAtRevision = event.revision;
             next.readBeforeRemoval = u.hunks.every((h) => previousHunks[h.id]?.viewed === true);
           }
@@ -696,25 +703,49 @@ function applyEventInPlace(state: State, event: ReviewerEvent): State {
   }
 
   recomputeRollups(state);
-  pruneFileOrders(state);
+  pruneUnitFiles(state);
   return state;
 }
 
 /**
- * A unit's `fileOrder` only ever names files its hunks touch: after any
- * event, drop the paths that no longer do (the file left the unit, was
- * renamed, or was never there), dedupe, and remove an emptied key. Units are
+ * After any event, a unit's `files` (ReviewUnit.files) names only files of
+ * the current revision that have no hunks and are not generated, each in one
+ * unit (the first by order; husks and the generated unit hold none), and its
+ * `fileOrder` only files it holds, a hunk's or its own. Paths that no longer
+ * qualify (the file left the unit, was renamed, gained hunks, or was never
+ * there) are dropped, lists deduped, and an emptied key removed. Units are
  * replaced only when something changes, so untouched state keeps its identity.
  */
-export function pruneFileOrders(state: State): void {
+export function pruneUnitFiles(state: State): void {
   const owners = new Map<string, string>();
   for (const f of state.files) for (const id of f.hunkIds) owners.set(id, f.path);
+  const generated = new Set(state.generated.map((g) => g.path));
+  const bare = new Set(state.files.filter((f) => f.hunkIds.length === 0 && !generated.has(f.path)).map((f) => f.path));
+  const claimed = new Set<string>();
+  const byOrder = state.units
+    .filter((u) => u.files && !isRemovedUnit(u) && !isGeneratedUnit(u))
+    .sort((a, b) => a.order - b.order);
+  const filesFor = new Map<ReviewUnit, string[]>();
+  for (const u of byOrder) {
+    const kept = u.files!.filter((p) => bare.has(p) && !claimed.has(p) && claimed.add(p));
+    filesFor.set(u, kept);
+  }
   state.units = state.units.map((u) => {
-    if (!u.fileOrder) return u;
-    const touched = new Set(u.hunks.map((h) => owners.get(h.id)).filter((p): p is string => p !== undefined));
-    const kept = u.fileOrder.filter((p, i) => touched.has(p) && u.fileOrder!.indexOf(p) === i);
-    if (kept.length === u.fileOrder.length && kept.length > 0) return u;
-    const next: ReviewUnit = { ...u, fileOrder: kept };
+    let next = u;
+    if (u.files) {
+      const kept = filesFor.get(u) ?? [];
+      if (kept.length !== u.files.length || kept.length === 0) {
+        next = { ...next, files: kept };
+        if (kept.length === 0) delete next.files;
+      }
+    }
+    if (!next.fileOrder) return next;
+    const touched = new Set(next.hunks.map((h) => owners.get(h.id)).filter((p): p is string => p !== undefined));
+    for (const p of filesOf(next)) touched.add(p);
+    const order = next.fileOrder;
+    const kept = order.filter((p, i) => touched.has(p) && order.indexOf(p) === i);
+    if (kept.length === order.length && kept.length > 0) return next;
+    next = { ...next, fileOrder: kept };
     if (kept.length === 0) delete next.fileOrder;
     return next;
   });

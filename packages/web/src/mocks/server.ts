@@ -107,6 +107,16 @@ try {
   if (localStorage.getItem("reviewer.mockArchitecture") === "empty" && detail.state.architecture) {
     detail.state.architecture = { ...detail.state.architecture, deviations: [], decisions: [] };
   }
+  // reviewer.mockBareFiles "1": two pure renames (files with no hunks), one
+  // held by the wiring unit's `files`, one in no unit.
+  if (localStorage.getItem("reviewer.mockBareFiles") === "1") {
+    detail.files.files.push(
+      { path: "src/billing/retryPolicy.ts", oldPath: "src/billing/retry.ts", status: "renamed", additions: 0, deletions: 0, hunks: [] },
+      { path: "src/billing/legacy/gateway.ts", oldPath: "src/billing/gateway.ts", status: "renamed", additions: 0, deletions: 0, hunks: [] },
+    );
+    const wiring = detail.state.units.find((u) => u.id === "wiring-and-docs");
+    if (wiring) wiring.files = ["src/billing/retryPolicy.ts"];
+  }
 } catch {
   // No storage: the fixture stays as it is.
 }

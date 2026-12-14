@@ -95,7 +95,7 @@ import { Modal } from "../components/Modal";
 import { ViewOptions } from "../components/ViewOptions";
 import { showsReviewers } from "../components/Reviewers";
 import type { CommentActionError } from "../components/CommentCard";
-import { UnitBrief, UnitEnd } from "../components/UnitBrief";
+import { FileRows, UnitBrief, UnitEnd, bareFiles } from "../components/UnitBrief";
 import { FinishReviewPanel } from "../components/FinishReview";
 import { RightDock, type DockTab } from "../components/RightDock";
 import { isForAgent } from "../lib/comments";
@@ -142,7 +142,7 @@ import {
   highlightSummaryText,
   revisionsLabel,
 } from "../lib/revisionHighlight";
-import { UNPLACED_ID, unplacedHunkIds } from "../lib/unplaced";
+import { UNPLACED_ID, unplacedFiles, unplacedHunkIds } from "../lib/unplaced";
 import { fileFromSearch, prPageTitle, unitFromSearch, viewFromSearch, withUnitParam, withViewParams } from "../lib/prUrl";
 import { useDiffSearch, type SearchScope } from "../lib/useDiffSearch";
 import { MiddleTruncate } from "../components/Truncate";
@@ -569,6 +569,12 @@ export function PrView() {
     [analyzedUnits.length, unplacedAll],
   );
   const unplacedSet = useMemo(() => new Set(unplaced), [unplaced]);
+  // Files with no hunks (pure renames, binaries) no unit holds: listed with
+  // the pseudo-unit, nothing to read.
+  const unplacedBare = useMemo(
+    () => (detail && analyzedUnits.length ? unplacedFiles(detail) : []),
+    [detail, analyzedUnits.length],
+  );
 
   // "Since your last review": the PR-level filter down to the hunks that
   // changed after the revision the reader last submitted a review on.
@@ -698,7 +704,7 @@ export function PrView() {
 
   // An analysis just placed the last of them: the pseudo-unit is gone, so
   // land on the first real unit rather than an empty pane.
-  const unplacedEmpty = unplaced.length === 0;
+  const unplacedEmpty = unplaced.length === 0 && unplacedBare.length === 0;
   useEffect(() => {
     if (selectedUnitId === UNPLACED_ID && unplacedEmpty) setSelectedUnitId(units[0]?.id ?? null);
   }, [selectedUnitId, unplacedEmpty, units]);
@@ -2284,6 +2290,8 @@ export function PrView() {
 
           {tab === "units" && unplacedSelected ? (
             <UnplacedHeader
+              detail={detail}
+              files={unplacedBare}
               total={unplaced.length}
               viewed={unplaced.filter((id) => detail.state.hunks[id]?.viewed).length}
               canAnalyze={!analysisPending}
@@ -2432,8 +2440,12 @@ export function PrView() {
               showFileRows={tab === "units"}
               emptyMessage={
                 tab === "units"
-                  ? "Select a review unit to read its hunks."
-                  : "Select a file to read its diff."
+                  ? (selectedUnit?.files?.length && !selectedUnit.hunks.length) || (unplacedSelected && !unplaced.length)
+                    ? "No line changes here: these files were renamed, or are binary, with no lines to show."
+                    : "Select a review unit to read its hunks."
+                  : selectedPath && detail.files.files.find((f) => f.path === selectedPath)?.hunks.length === 0
+                    ? "No line changes in this file: it was renamed, or is binary, with no lines to show."
+                    : "Select a file to read its diff."
               }
             />
           </div>
@@ -2690,6 +2702,8 @@ export function PrView() {
  * No collapse behaviour: it is two short lines, there is no prose to hide.
  */
 function UnplacedHeader({
+  detail,
+  files,
   total,
   viewed,
   canAnalyze,
@@ -2699,6 +2713,9 @@ function UnplacedHeader({
   markingViewed,
   onMarkViewed,
 }: {
+  detail: PrDetail;
+  /** files with no hunks in no unit */
+  files: FileEntry[];
   total: number;
   viewed: number;
   canAnalyze: boolean;
@@ -2719,7 +2736,7 @@ function UnplacedHeader({
           <UiText>Not in any unit</UiText>
         </h2>
         <div className="ml-auto flex flex-none flex-wrap items-center gap-2">
-          <Progress viewed={viewed} total={total} />
+          {total ? <Progress viewed={viewed} total={total} /> : null}
           {canAnalyze ? (
             <button
               type="button"
@@ -2731,19 +2748,26 @@ function UnplacedHeader({
               <UiText>{analyzing ? "starting…" : "Analyze"}</UiText>
             </button>
           ) : null}
-          <button
-            type="button"
-            className="btn"
-            disabled={markingViewed || viewed === total}
-            onClick={onMarkViewed}
-          >
-            <UiText>mark all viewed</UiText>
-          </button>
+          {total ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={markingViewed || viewed === total}
+              onClick={onMarkViewed}
+            >
+              <UiText>mark all viewed</UiText>
+            </button>
+          ) : null}
         </div>
       </div>
       <p className="mt-1 max-w-4xl text-xs leading-5" style={{ color: "var(--fg-muted)" }}>
         <UiText>{`${UNPLACED_TITLE}.`}</UiText>
       </p>
+      {files.length ? (
+        <div className="mt-1.5 max-w-xl text-xs" data-testid="unplaced-files">
+          <FileRows detail={detail} files={bareFiles(files, files.map((f) => f.path))} testId="unplaced-file-rows" />
+        </div>
+      ) : null}
       {analyzeError ? (
         <p className="mt-1 text-2xs" style={{ color: "var(--risk)" }}>
           {analyzeError}

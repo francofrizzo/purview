@@ -249,6 +249,12 @@ export interface ReviewUnit {
    * leaves out follow in diff order; absent, the heart's files come first.
    */
   fileOrder?: string[];
+  /**
+   * Files with no hunks (a pure rename, a binary, a mode change) that belong
+   * to this unit, as paths: its `hunks` cannot hold them. Nothing to read, so
+   * no viewed state and no progress. Absent, the unit holds none.
+   */
+  files?: string[];
   /** absent on units that verified nothing, and on any state predating findings */
   findings?: Finding[];
   /**

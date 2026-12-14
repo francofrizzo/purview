@@ -12,6 +12,7 @@ app, not for git: say what changed in the review, not which file moved.
 - **GitHub drafts for your coding agent.** Settings → Coding agents → "Also send GitHub drafts" hands agents your GitHub review drafts with your notes, each labelled.
 - **Notes without instructions.** What your agent receives says what each comment is and no longer tells it to change the code. Say what you want done in your agent's own instructions.
 - **Fix:** comments you already submitted or pushed no longer sit on the wrong lines after new commits land on the PR.
+- **Fix:** files renamed without line changes, and binary files, no longer go missing from the Guide. They show in their unit's file list, or under Not in any unit until the next analysis places them.
 
 ## 2026.11.23.1
 

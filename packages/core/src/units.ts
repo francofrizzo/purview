@@ -13,6 +13,16 @@ export function hunkIdsOf(unit: WithHunks): string[] {
   return unit.hunks.map((h) => h.id);
 }
 
+/** The unit's files with no hunks (see ReviewUnit.files), in list order. */
+export function filesOf(unit: Pick<ReviewUnit, "files">): string[] {
+  return unit.files ?? [];
+}
+
+/** Whether the unit holds anything: a hunk, or a file with none. */
+export function holdsAnything(unit: Pick<ReviewUnit, "hunks" | "files">): boolean {
+  return unit.hunks.length > 0 || filesOf(unit).length > 0;
+}
+
 /** The unit's heart hunks with their segments, in list order. */
 export function heartOf(unit: WithHunks): { id: string; segments: HeartSegment[] }[] {
   return unit.hunks.flatMap((h) => (h.heart ? [{ id: h.id, segments: h.heart }] : []));
