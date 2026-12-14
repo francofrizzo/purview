@@ -70,6 +70,173 @@ function toml(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/**
+ * Everything a Codex process starts from: the native binary, the private
+ * HOME and store under `stateRoot`, and a fresh neutral working directory
+ * (the caller removes it). Throws on a missing login or ambient config.
+ */
+function prepare(stateDir: string, check: () => void = () => {}) {
+  const binary = nativePath();
+  // Packaged native installs keep resources beside bin/. A standalone
+  // override must not accidentally grant its grandparent (possibly /).
+  const install = path.dirname(path.dirname(binary));
+  const runtimeRoot = path.basename(path.dirname(binary)) === "bin" && install !== path.parse(install).root && existsSync(path.join(install, "codex-package.json")) ? install : binary;
+  check();
+  const root = path.join(stateDir, "agents", "codex");
+  const home = path.join(root, "home");
+  const codexHome = path.resolve(process.env.PURVIEW_CODEX_HOME || path.join(root, "store"));
+  for (const dir of [root, home, codexHome]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // Never merge ambient private configuration: unknown future keys can grant tools.
+  if (existsSync(path.join(codexHome, "config.toml")) && readFileSync(path.join(codexHome, "config.toml"), "utf8").trim()) throw new Error("Unsafe ambient Codex config; use a separately authenticated empty store");
+  if (!existsSync(path.join(codexHome, "auth.json"))) throw new Error(`Codex login required. Private HOME=${home}; CODEX_HOME=${codexHome}. ${loginHint}`);
+  const neutral = realpathSync(mkdtempSync(path.join(root, "run-")));
+  try {
+    for (let dir = neutral; ; dir = path.dirname(dir)) {
+      if (existsSync(path.join(dir, ".codex", "config.toml"))) throw new Error("Unsafe ambient project Codex config above private working directory");
+      if (dir === path.dirname(dir)) break;
+    }
+  } catch (e) { rmSync(neutral, { recursive: true, force: true }); throw e; }
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome, TMPDIR: neutral, LANG: "C.UTF-8" };
+  for (const key of ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"]) if (process.env[key]) env[key] = process.env[key];
+  return { binary, runtimeRoot, neutral, env };
+}
+
+/** The configuration every app-server starts with: no shell, no network, only Purview's tools (if any). */
+function lockedConfig(o: { model: string; effort: string; neutral: string; runtimeRoot: string; binding?: { url: string; names: string[] } }) {
+  return {
+    model: o.model, model_reasoning_effort: o.effort, cli_auth_credentials_store: "file",
+    approval_policy: "never", web_search: "disabled", notify: [],
+    plugins: { _default: { enabled: false } }, orchestrator: { mcp: { enabled: false } },
+    features: { shell_tool: false, view_image: false, multi_agent: false, multi_agent_v2: false, apps: false,
+      browser_use: false, computer_use: false, goals: false, hooks: false, plugins: false, remote_plugin: false,
+      code_mode_only_strict_3p_tools: false, code_mode: { enabled: false, direct_only_tool_namespaces: ["mcp__purview"] } },
+    agents: { enabled: false }, tools: { update_plan: { enabled: false }, experimental_request_user_input: { enabled: false } },
+    analytics: { enabled: false }, default_permissions: "purview",
+    permissions: { purview: { filesystem: { ":minimal": "read", [o.neutral]: "read", [o.runtimeRoot]: "read" }, network: { enabled: false } } },
+    mcp_servers: o.binding ? { purview: { url: o.binding.url, required: true, enabled_tools: o.binding.names, default_tools_approval_mode: "approve" } } : {},
+  };
+}
+
+/**
+ * The efforts Purview offers on Codex, in order. A model's others ("ultra"
+ * delegates to sub-agents, "persistent" keeps working) reach for what a run
+ * turns off, so they stay out.
+ */
+const OFFERED_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** One entry of the app-server's `model/list`, as far as Purview reads it. */
+export interface CodexModel {
+  model: string;
+  displayName?: string;
+  hidden?: boolean;
+  isDefault?: boolean;
+  supportedReasoningEfforts?: { reasoningEffort: string }[];
+}
+
+/**
+ * The manifest's models, efforts and defaults for the models Codex lists:
+ * the visible ones, the efforts every one of them takes, Codex's own default
+ * model. Undefined when nothing usable is left.
+ */
+export function manifestFromModels(listed: CodexModel[]): Pick<HarnessManifest, "models" | "efforts" | "defaults"> | undefined {
+  const shown = listed.filter((m) => !m.hidden && typeof m.model === "string" && m.model);
+  const efforts = OFFERED_EFFORTS.filter((e) => shown.every((m) => (m.supportedReasoningEfforts ?? []).some((o) => o.reasoningEffort === e)));
+  if (!shown.length || !efforts.length) return undefined;
+  return {
+    models: shown.map((m) => ({ id: m.model, label: m.displayName || m.model })),
+    efforts,
+    defaults: { model: (shown.find((m) => m.isDefault) ?? shown[0]).model, effort: efforts.includes("medium") ? "medium" : efforts[0] },
+  };
+}
+
+/** Asks a locked-down app-server, on the private login, for the models it offers. */
+async function listModels(stateDir: string, timeoutMs: number): Promise<CodexModel[]> {
+  const place = prepare(stateDir);
+  let child: ChildProcessWithoutNullStreams | undefined;
+  let closed: Promise<unknown> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const config = lockedConfig({ model: manifest.defaults.model, effort: manifest.defaults.effort, neutral: place.neutral, runtimeRoot: place.runtimeRoot });
+    child = spawner(place.binary, ["app-server", "--listen", "stdio://", ...Object.entries(config).flatMap(([k, v]) => ["-c", `${k}=${toml(v)}`])], { cwd: place.neutral, env: place.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+    const proc = child;
+    closed = new Promise((resolve) => proc.once("close", resolve));
+    proc.stderr.resume(); // Never surface native auth/RPC diagnostics.
+    const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+    let serial = 0;
+    const failAll = (error: Error) => { for (const p of pending.values()) p.reject(error); pending.clear(); };
+    proc.on("error", () => failAll(new Error("Codex process failed")));
+    proc.on("exit", () => failAll(new Error("Codex process failed")));
+    proc.stdin.on("error", () => failAll(new Error("Codex process failed")));
+    const send = (value: unknown) => proc.stdin.write(JSON.stringify(value) + "\n");
+    createInterface({ input: proc.stdout }).on("line", (line) => {
+      try {
+        const message = JSON.parse(line);
+        if (message.method && message.id !== undefined) { send({ id: message.id, error: { code: -32601, message: "Request denied" } }); return; }
+        if (message.method) return;
+        const p = pending.get(message.id);
+        pending.delete(message.id);
+        if (message.error) p?.reject(new Error("Codex RPC failed"));
+        else p?.resolve(message.result);
+      } catch { failAll(new Error("Invalid Codex protocol")); }
+    });
+    const call = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
+      const id = ++serial; pending.set(id, { resolve, reject }); send({ id, method, params });
+    });
+    const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Codex model list timed out")), timeoutMs); });
+    return await Promise.race([timeout, (async () => {
+      await call("initialize", { clientInfo: { name: "purview", version: "1" }, capabilities: { experimentalApi: true } });
+      send({ method: "initialized" });
+      const models: CodexModel[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 20; page++) {
+        const result = await call("model/list", { includeHidden: false, ...(cursor ? { cursor } : {}) });
+        if (Array.isArray(result?.data)) models.push(...result.data);
+        cursor = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
+        if (!cursor) break;
+      }
+      return models;
+    })()]);
+  } finally {
+    clearTimeout(timer);
+    if (child?.pid) { try { process.kill(-child.pid, "SIGKILL"); } catch { /* already exited */ } }
+    await closed;
+    rmSync(place.neutral, { recursive: true, force: true });
+  }
+}
+
+/** The list the manifest starts with, and keeps when Codex cannot be asked. */
+const FALLBACK = { models: manifest.models, efforts: manifest.efforts, defaults: manifest.defaults };
+const KEEP_MS = 60 * 60_000;
+const RETRY_MS = 60_000;
+let fetched: { at: number; ok: boolean; promise: Promise<void> } | undefined;
+
+/**
+ * Brings the manifest's models from Codex itself. One answer is kept for an
+ * hour; a failure (no login yet, an old Codex) keeps the fallback list and is
+ * retried after a minute. Never throws.
+ */
+export function refreshCodexModels(stateDir: string = stateRoot(), timeoutMs = 15_000): Promise<void> {
+  if (fetched && Date.now() - fetched.at < (fetched.ok ? KEEP_MS : RETRY_MS)) return fetched.promise;
+  const entry: { at: number; ok: boolean; promise: Promise<void> } = { at: Date.now(), ok: false, promise: Promise.resolve() };
+  entry.promise = listModels(stateDir, timeoutMs).then(
+    (listed) => {
+      const next = manifestFromModels(listed);
+      if (!next) throw new Error("Codex listed no usable models");
+      Object.assign(manifest, next);
+      entry.ok = true;
+      log.info("codex", "models", { models: next.models.map((m) => m.id).join(", ") });
+    },
+  ).catch((e: unknown) => { log.warn("codex", "model list failed", { reason: e instanceof Error ? e.message : String(e) }); });
+  fetched = entry;
+  return entry.promise;
+}
+
+/** Tests: forget what Codex said and go back to the fallback list. */
+export function resetCodexModels(): void {
+  fetched = undefined;
+  Object.assign(manifest, FALLBACK);
+}
+
 function run(request: AgentRunRequest) {
   const queue: AgentEvent[] = [];
   let wake: (() => void) | undefined;
@@ -95,41 +262,13 @@ function run(request: AgentRunRequest) {
       const resume = typeof request.session === "object" ? request.session : undefined;
       if (resume && !canResume(resume, request)) throw new Error("Incompatible Codex session");
       if (!["linux", "darwin"].includes(process.platform)) throw new Error("Requires native Codex on Linux or macOS");
-      const binary = nativePath();
-      // Packaged native installs keep resources beside bin/. A standalone
-      // override must not accidentally grant its grandparent (possibly /).
-      const install = path.dirname(path.dirname(binary));
-      const runtimeRoot = path.basename(path.dirname(binary)) === "bin" && install !== path.parse(install).root && existsSync(path.join(install, "codex-package.json")) ? install : binary;
-      check();
-      const root = path.join(request.review?.root ?? stateRoot(), "agents", "codex");
-      const home = path.join(root, "home");
-      const codexHome = path.resolve(process.env.PURVIEW_CODEX_HOME || path.join(root, "store"));
-      for (const dir of [root, home, codexHome]) mkdirSync(dir, { recursive: true, mode: 0o700 });
-      // Never merge ambient private configuration: unknown future keys can grant tools.
-      if (existsSync(path.join(codexHome, "config.toml")) && readFileSync(path.join(codexHome, "config.toml"), "utf8").trim()) throw new Error("Unsafe ambient Codex config; use a separately authenticated empty store");
-      if (!existsSync(path.join(codexHome, "auth.json"))) throw new Error(`Codex login required. Private HOME=${home}; CODEX_HOME=${codexHome}. ${loginHint}`);
-      neutral = realpathSync(mkdtempSync(path.join(root, "run-")));
-      for (let dir = neutral; ; dir = path.dirname(dir)) {
-        if (existsSync(path.join(dir, ".codex", "config.toml"))) throw new Error("Unsafe ambient project Codex config above private working directory");
-        if (dir === path.dirname(dir)) break;
-      }
+      const place = prepare(request.review?.root ?? stateRoot(), check);
+      neutral = place.neutral;
+      const { binary, runtimeRoot, env } = place;
       if (request.task.kind !== "reanchor") binding = await startReviewTools(request, "codex",
         action => emit({ type: "action", action }), operation => emit({ type: "operation-result", operation }));
       check();
-      const config = {
-        model: request.model, model_reasoning_effort: request.effort ?? "medium", cli_auth_credentials_store: "file",
-        approval_policy: "never", web_search: "disabled", notify: [],
-        plugins: { _default: { enabled: false } }, orchestrator: { mcp: { enabled: false } },
-        features: { shell_tool: false, view_image: false, multi_agent: false, multi_agent_v2: false, apps: false,
-          browser_use: false, computer_use: false, goals: false, hooks: false, plugins: false, remote_plugin: false,
-          code_mode_only_strict_3p_tools: false, code_mode: { enabled: false, direct_only_tool_namespaces: ["mcp__purview"] } },
-        agents: { enabled: false }, tools: { update_plan: { enabled: false }, experimental_request_user_input: { enabled: false } },
-        analytics: { enabled: false }, default_permissions: "purview",
-        permissions: { purview: { filesystem: { ":minimal": "read", [neutral]: "read", [runtimeRoot]: "read" }, network: { enabled: false } } },
-        mcp_servers: binding ? { purview: { url: binding.url, required: true, enabled_tools: binding.names, default_tools_approval_mode: "approve" } } : {},
-      };
-      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome, TMPDIR: neutral, LANG: "C.UTF-8" };
-      for (const key of ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"]) if (process.env[key]) env[key] = process.env[key];
+      const config = lockedConfig({ model: request.model, effort: request.effort ?? "medium", neutral: place.neutral, runtimeRoot, binding });
       child = spawner(binary, ["--version"], { cwd: neutral, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
       closed = new Promise(resolve => child!.once("close", resolve));
       let version = "";
@@ -217,4 +356,4 @@ function run(request: AgentRunRequest) {
   })() };
 }
 
-export const codexHarness: AgentHarness = { manifest, probe, run, canResume };
+export const codexHarness: AgentHarness = { manifest, probe, run, canResume, refreshModels: () => refreshCodexModels() };

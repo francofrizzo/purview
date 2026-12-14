@@ -2539,8 +2539,15 @@ export function createApp(opts: AppOptions = {}): Hono {
    * settings UI builds its choices from these, and copy names the agent by
    * `agentName` instead of assuming one.
    */
-  app.get("/api/agents", (c) =>
-    c.json({
+  app.get("/api/agents", async (c) => {
+    // A harness whose models come from itself (Codex) answers from its cache
+    // after the first ask; waiting is capped so a stuck one cannot hold the
+    // settings page, which then shows the list the manifest already has.
+    await Promise.race([
+      Promise.all(registeredHarnessIds().map((id) => getHarness(id).refreshModels?.())),
+      new Promise((resolve) => setTimeout(resolve, 3000).unref()),
+    ]);
+    return c.json({
       default: DEFAULT_HARNESS,
       harnesses: registeredHarnessIds().map((id) => {
         const { toolNames: _toolNames, inlineOutputLimit: _limit, reviewTools: _tools, ...manifest } = getHarness(id).manifest;
@@ -2548,8 +2555,8 @@ export function createApp(opts: AppOptions = {}): Hono {
         // pickers leave it out while a chat already on it can still name models.
         return { ...manifest, listed: listedHarnessIds().includes(id) };
       }),
-    }),
-  )
+    });
+  });
 
   app.put("/api/config", async (c) => {
     const parsed = GlobalConfigPutSchema.safeParse(await readJsonBody(c));

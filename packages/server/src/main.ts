@@ -9,6 +9,7 @@ import { LAN_WARNING, lanHostnames, lanQrTerminal, lanUrl } from "./lan.js";
 import { maybeOnboard } from "./onboarding.js";
 import { pruneCheckouts } from "./pr-checkout.js";
 import { refreshInstalledSkills } from "./skill-command.js";
+import { getHarness, registeredHarnessIds } from "./agent/registry.js";
 import { startReviewWatch } from "./review-watch.js";
 import { startAmpDelivery } from "./amp.js";
 
@@ -66,6 +67,9 @@ export async function main(opts: MainOptions = {}): Promise<void> {
     // Skill copies `purview skill install` put in ~/.claude, ~/.codex or
     // ~/.agents follow the running Purview after an update. Never throws.
     refreshInstalledSkills();
+    // A harness that lists its own models (Codex) asks once now, so a saved
+    // choice of one of them resolves before anyone opens Settings. Never throws.
+    for (const id of registeredHarnessIds()) void getHarness(id).refreshModels?.();
     // Managed checkouts of PRs that were merged, closed, archived or dropped
     // while the server was down. After listen, and never awaited: removing a
     // large worktree takes a while and must not delay serving.

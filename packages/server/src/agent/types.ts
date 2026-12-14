@@ -351,4 +351,10 @@ export interface AgentHarness {
    */
   canResume(session: AgentSession, next: { cwd: string; instructions?: string }): boolean;
   createHandoff?(context: HandoffContext): AgentHandoff;
+  /**
+   * Brings `manifest.models` (and its efforts and defaults) from the harness
+   * itself, for one whose models depend on its install or account. Never
+   * throws; the manifest keeps its own list when this fails.
+   */
+  refreshModels?(): Promise<void>;
 }

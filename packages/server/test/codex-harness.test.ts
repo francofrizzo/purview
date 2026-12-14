@@ -11,7 +11,7 @@ vi.mock("../src/agent/review-tools/run.js", () => ({ startReviewTools: async (_r
   onAction({ kind: "read", name: "read_review", target: "review", summary: "review" });
   return { url: `http://127.0.0.1:12345/capability-${tools.started}`, names: ["read_review"], close: async () => { tools.closed++; } };
 } }));
-import { codexHarness, setCodexSpawner } from "../src/agent/codex/index.js";
+import { codexHarness, manifestFromModels, refreshCodexModels, resetCodexModels, setCodexSpawner } from "../src/agent/codex/index.js";
 
 let root: string;
 let mode: string;
@@ -76,6 +76,12 @@ beforeEach(() => {
             result={thread:{id:m.params.threadId||'stable-thread',model:config.model}};
           }
           if(m.method==='turn/start')result={turn:{id:'turn'}};
+          if(m.method==='model/list') {
+            const effort=e=>({reasoningEffort:e,description:e});
+            const pages={'':{data:[{model:'gpt-6.3-astra',displayName:'GPT-6.3-Astra',hidden:false,isDefault:true,supportedReasoningEfforts:['low','medium','high','xhigh','max','ultra','persistent'].map(effort)}],nextCursor:'p2'},
+              p2:{data:[{model:'gpt-6.1-sol',displayName:'GPT-6.1-Sol',hidden:false,isDefault:false,supportedReasoningEfforts:['low','medium','high','xhigh','max','ultra'].map(effort)},{model:'secret',displayName:'Hidden',hidden:true,isDefault:false,supportedReasoningEfforts:[effort('low')]}],nextCursor:null}};
+            result=pages[m.params.cursor||''];
+          }
           send({id:m.id,result});
           if(m.method==='turn/start') {
             event('item/agentMessage/delta',{delta:'answer'});
@@ -88,7 +94,7 @@ beforeEach(() => {
     const child = spawn(process.execPath, ["-e", script], options); children.push(child); return child;
   });
 });
-afterEach(() => { setCodexSpawner(null); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { resetCodexModels(); setCodexSpawner(null); vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); });
 
 describe("experimental Codex harness", () => {
   it("probes the minimum version and newer through the supplied Exec", () => {
@@ -159,5 +165,41 @@ describe("experimental Codex harness", () => {
     const events = await collect(codexHarness.run(request()));
     expect(terminal(events)).toMatchObject({ ok: false });
     expect(JSON.stringify(events)).not.toContain("SECRET_AUTH_ERROR");
+  });
+});
+
+describe("Codex models", () => {
+  const effort = (reasoningEffort: string) => ({ reasoningEffort });
+  it("offers the visible models, the efforts all of them take, and Codex's default model", () => {
+    expect(manifestFromModels([
+      { model: "a", displayName: "A", supportedReasoningEfforts: ["low", "medium", "high", "ultra"].map(effort) },
+      { model: "b", displayName: "B", isDefault: true, supportedReasoningEfforts: ["low", "high", "ultra"].map(effort) },
+      { model: "c", hidden: true, supportedReasoningEfforts: [effort("low")] },
+    ])).toEqual({ models: [{ id: "a", label: "A" }, { id: "b", label: "B" }], efforts: ["low", "high"], defaults: { model: "b", effort: "low" } });
+    expect(manifestFromModels([])).toBeUndefined();
+    expect(manifestFromModels([{ model: "a", supportedReasoningEfforts: [effort("ultra")] }])).toBeUndefined();
+  });
+  it("takes the manifest's models from the app-server on the private login, across pages", async () => {
+    await refreshCodexModels(root, 2000);
+    expect(codexHarness.manifest.models).toEqual([{ id: "gpt-6.3-astra", label: "GPT-6.3-Astra" }, { id: "gpt-6.1-sol", label: "GPT-6.1-Sol" }]);
+    expect(codexHarness.manifest.efforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(codexHarness.manifest.defaults).toEqual({ model: "gpt-6.3-astra", effort: "medium" });
+    // Same lockdown as a run: no tools at all.
+    expect(configurations[0]).toMatchObject({ mcp_servers: {}, features: { shell_tool: false }, permissions: { purview: { network: { enabled: false } } } });
+    expect(existsSync(launchDirectories[0])).toBe(false);
+    // Kept: a second ask does not start Codex again.
+    await refreshCodexModels(root, 2000);
+    expect(children).toHaveLength(1);
+  });
+  it("keeps the fallback list without a login, and when Codex does not answer", async () => {
+    rmSync(path.join(root, "agents", "codex", "store", "auth.json"));
+    await refreshCodexModels(root, 2000);
+    expect(codexHarness.manifest.models).toEqual([{ id: "gpt-6.1-sol", label: "GPT-6.1 Sol" }]);
+    expect(children).toHaveLength(0);
+    resetCodexModels();
+    writeFileSync(path.join(root, "agents", "codex", "store", "auth.json"), "{}");
+    mode = "rpc-hang";
+    await refreshCodexModels(root, 200);
+    expect(codexHarness.manifest.models).toEqual([{ id: "gpt-6.1-sol", label: "GPT-6.1 Sol" }]);
   });
 });
