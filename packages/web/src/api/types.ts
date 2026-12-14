@@ -1219,6 +1219,8 @@ export interface ChatMessage {
   refs?: ChatRef[];
   /** an assistant reply the reader stopped before it finished; `text` is what had streamed */
   interrupted?: boolean;
+  /** who wrote an assistant reply: the harness and model its turn ran on (absent on older replies) */
+  agent?: { harness: string; model?: string };
 }
 
 /** POST /api/prs/:key/chat/stop: the interrupted reply as the server persisted it. */

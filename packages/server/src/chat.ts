@@ -60,6 +60,12 @@ export const ChatMessageSchema = z.object({
    * fresh session does not mistake a truncated answer for a complete one.
    */
   interrupted: z.boolean().optional(),
+  /**
+   * Who wrote an assistant reply: the harness and model the turn ran on. The
+   * chat can switch either between turns, so a reply is labelled by this, not
+   * by what the chat is set to now. Absent on replies saved before it existed.
+   */
+  agent: z.object({ harness: z.string(), model: z.string().optional() }).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 

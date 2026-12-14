@@ -22,15 +22,16 @@ import {
 import { useNavigate } from "react-router-dom";
 import { OverflowMenu } from "./OverflowMenu";
 import { api, errorText } from "../api/client";
-import { useAgents } from "../api/hooks";
+import { useAgentName, useAgents } from "../api/hooks";
 import type {
   ChatHandoff,
   ChatRef,
   DraftComment,
+  AgentsInfo,
   HarnessManifest,
   PrDetail,
 } from "../api/types";
-import { capitalized, editSelection, manifestOf, modelLabel, modelOptions } from "../lib/agentSelection";
+import { capitalized, editSelection, harnessOptions, manifestOf, modelLabel, modelOptions, offersHarnessChoice } from "../lib/agentSelection";
 import { copyText, handoffDisabledReason, isLoopbackHostname } from "../lib/chatHandoff";
 import { refContext, refKey, refLabel, refTitle } from "../lib/chatRefs";
 import {
@@ -272,15 +273,26 @@ function ToolLine({ tool }: { tool: ToolActivity }) {
   );
 }
 
-/** Who wrote a message, in sentence case: "You", or the agent the chat runs on. */
-function RoleLabel({ role }: { role: "user" | "assistant" }) {
-  const agentName = useChatAgentName();
+/**
+ * Who wrote a message, in sentence case: "You", or the agent. A saved reply
+ * names the harness and model it ran on, so switching the chat later does not
+ * relabel it; a reply saved before that (or one still streaming) takes the
+ * chat's current agent.
+ */
+function RoleLabel({ role, author }: { role: "user" | "assistant"; author?: { harness: string; model?: string } }) {
+  const current = useChatAgentName();
+  const named = useAgentName(author?.harness);
+  const { data: agents } = useAgents();
+  const manifest = author ? manifestOf(agents, author.harness) : undefined;
+  const tip = author ? [manifest?.name ?? author.harness, author.model ? modelLabel(manifest, author.model) : ""].filter(Boolean).join(" · ") : undefined;
   return (
     <span
       className="text-xs font-semibold"
       style={{ color: role === "user" ? "var(--fg-muted)" : "var(--accent)" }}
+      data-tip={role === "assistant" ? tip : undefined}
+      data-testid={role === "assistant" ? "chat-author" : undefined}
     >
-      {role === "user" ? <UiText>You</UiText> : capitalized(agentName)}
+      {role === "user" ? <UiText>You</UiText> : capitalized(author ? named : current)}
     </span>
   );
 }
@@ -338,7 +350,7 @@ function MessageBlock({
       }}
     >
       <div className="mb-1 flex items-center gap-2">
-        <RoleLabel role={message.role} />
+        <RoleLabel role={message.role} author={message.agent} />
         {/* Hidden entirely while streaming: neither action is safe to act on mid-turn. */}
         {!busy && !isEditing ? (
           <div
@@ -463,6 +475,16 @@ export function ChatPanel({
   onOpenFile?: (path: string, line?: number) => void;
 }) {
   const chat = useChat();
+  // The agent a streaming reply runs on: the one set when it started, so
+  // switching the picker mid-reply does not relabel it.
+  const [replyAgent, setReplyAgent] = useState<{ harness: string; model?: string } | undefined>();
+  const streamingNow = !!chat.streaming;
+  useEffect(() => {
+    if (streamingNow) setReplyAgent((held) => held ?? (chat.agent ? { harness: chat.agent.harness, model: chat.agent.model } : undefined));
+    else setReplyAgent(undefined);
+    // Only the start and end of a reply matter here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [streamingNow]);
   // Replies name units (`unit-id`) and places (`path/file.go:23`) in code
   // spans; the ones this PR can open become links (see lib/codeLinks.ts).
   const linkUnit = useMemo(() => codeLinker(detail, { onOpenUnit, onOpenFile }), [detail, onOpenUnit, onOpenFile]);
@@ -798,7 +820,7 @@ export function ChatPanel({
         {chat.streaming ? (
           <div className="px-3 py-2.5" data-testid="chat-streaming">
             <div className="mb-1">
-              <RoleLabel role="assistant" />
+              <RoleLabel role="assistant" author={replyAgent} />
             </div>
             {chat.streaming.tools.length ? (
               <div className="mb-1.5 space-y-0.5">
@@ -1085,11 +1107,28 @@ export function ChatPanel({
               </button>
             </span>
           ) : null}
+          {chat.agent && chat.configuredAgent && offersHarnessChoice(agents) ? (
+            <HarnessSelect
+              agents={agents}
+              value={chat.agent.harness}
+              configured={manifestOf(agents, chat.configuredAgent.harness)?.name ?? chat.configuredAgent.harness}
+              pinned={!!chat.sessionAgent && chat.sessionAgent.harness !== chat.configuredAgent.harness}
+              disabled={chat.pending === "agent"}
+              onChange={(h) =>
+                void chat.setAgent(editSelection(chat.sessionAgent, "harness", h, chat.agent!.harness, chat.configuredAgent!.harness))
+              }
+            />
+          ) : null}
           {chat.agent && chat.configuredAgent ? (
             <ModelSelect
               manifest={manifestOf(agents, chat.agent.harness)}
               value={chat.agent.model}
-              configured={modelLabel(manifestOf(agents, chat.configuredAgent.harness), chat.configuredAgent.model)}
+              configured={
+                // On another harness than the configured one, "default" is that harness's own default model.
+                chat.agent.harness === chat.configuredAgent.harness
+                  ? modelLabel(manifestOf(agents, chat.configuredAgent.harness), chat.configuredAgent.model)
+                  : modelLabel(manifestOf(agents, chat.agent.harness), manifestOf(agents, chat.agent.harness)?.defaults.model ?? chat.agent.model)
+              }
               pinned={chat.sessionAgent?.model !== undefined}
               disabled={chat.pending === "agent"}
               onChange={(m) =>
@@ -1192,6 +1231,50 @@ function ModelSelect({
         {modelOptions(manifest).map((m) => (
           <option key={m.value} value={m.value}>
             {m.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * The CLI the next message runs on (Claude Code, Codex). Switching starts a
+ * new session on the other harness, which gets the conversation so far
+ * replayed; the model goes back to that harness's default.
+ */
+function HarnessSelect({
+  agents,
+  value,
+  configured,
+  pinned,
+  disabled,
+  onChange,
+}: {
+  agents: AgentsInfo | undefined;
+  value: string;
+  /** what "default" resolves to, as shown */
+  configured: string;
+  pinned: boolean;
+  disabled?: boolean;
+  onChange: (harness: string | null) => void;
+}) {
+  return (
+    <label className="flex items-center">
+      <UiText className="sr-only">Agent for the next message</UiText>
+      <select
+        data-testid="chat-harness-select"
+        className="select pl-1 py-px text-2xs font-medium"
+        data-tip={`Agent for the next message${pinned ? "; pinned for this conversation" : ""}. Switching keeps the conversation`}
+        value={pinned ? value : "inherit"}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value === "inherit" ? null : e.target.value)}
+        style={{ color: pinned ? "var(--fg)" : "var(--fg-muted)" }}
+      >
+        <option value="inherit">{configured} (default)</option>
+        {harnessOptions(agents).map((h) => (
+          <option key={h.value} value={h.value}>
+            {h.label}
           </option>
         ))}
       </select>

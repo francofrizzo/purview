@@ -2299,6 +2299,9 @@ export const mockApi = {
     signal?: AbortSignal,
   ): ReadableStream<Uint8Array> {
     const store = (chats[key] ??= []);
+    // Like the server: the turn runs on the agent set when it starts.
+    const ran = resolveRepoAgent(repoKeyOfPr(key), "chat", chatAgents[key] ?? null);
+    const author = { harness: ran.harness, model: ran.model };
     store.push({
       role: "user",
       text: input.text,
@@ -2336,7 +2339,7 @@ export const mockApi = {
          */
         const interrupt = async () => {
           await delay(400);
-          const message: ChatMessage = { role: "assistant", text, ts: new Date().toISOString(), interrupted: true };
+          const message: ChatMessage = { role: "assistant", text, ts: new Date().toISOString(), interrupted: true, agent: author };
           store.push(message);
           controller.enqueue(frame("done", { message }));
           controller.close();
@@ -2370,7 +2373,7 @@ export const mockApi = {
           await delay(18 + Math.round(Math.random() * 26));
         }
 
-        const message: ChatMessage = { role: "assistant", text, ts: new Date().toISOString() };
+        const message: ChatMessage = { role: "assistant", text, ts: new Date().toISOString(), agent: author };
         store.push(message);
         controller.enqueue(frame("done", { message }));
         controller.close();

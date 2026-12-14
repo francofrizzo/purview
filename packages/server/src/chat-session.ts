@@ -274,6 +274,7 @@ export function startChatTurn(
     log[failure && !stopped ? "error" : "info"]("chat", `${shortKey(key)}  ${stopped && !completed ? "stopped" : failure ? "failed" : "turn finished"}`, { duration: duration(Date.now() - turnStarted), tools: toolsUsed, reason: stopped ? undefined : failure });
     const ts = new Date().toISOString();
     const persisted = { session: session ?? null };
+    const author = { harness: harness.manifest.id, ...(agent.model ? { model: agent.model } : {}) };
     if (stopped && !completed) {
       // A stopped turn is not a failure: the "cancelled" the harness reports
       // is what was asked for. The reply is whatever had streamed — the
@@ -283,7 +284,7 @@ export function startChatTurn(
       // transcript has the partial turn, and the next message resumes it.
       if (partial) full += (full ? "\n" : "") + partial;
       if (!full) full = narration;
-      const message: ChatMessage & { role: "assistant" } = { role: "assistant", text: full, ts, interrupted: true };
+      const message: ChatMessage & { role: "assistant" } = { role: "assistant", text: full, ts, interrupted: true, agent: author };
       const current = readChat(key, root);
       writeChat(key, { ...current, ...persisted, messages: [...current.messages, message] }, root);
       emit({ type: "done", message });
@@ -298,11 +299,11 @@ export function startChatTurn(
         {
           ...current,
           ...persisted,
-          messages: [...current.messages, { role: "assistant", text: full, ts }],
+          messages: [...current.messages, { role: "assistant", text: full, ts, agent: author }],
         },
         root,
       );
-      emit({ type: "done", message: { role: "assistant", text: full, ts } });
+      emit({ type: "done", message: { role: "assistant", text: full, ts, agent: author } });
       if (failure) emit({ type: "error", error: failure });
     }
     turns.delete(keyStr);

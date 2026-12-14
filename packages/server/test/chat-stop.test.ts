@@ -117,6 +117,8 @@ describe("POST /chat/stop", () => {
     const chat = readChat(key, root);
     expect(chat.messages).toHaveLength(2);
     expect(chat.messages[1]).toMatchObject({ role: "assistant", text: "The rounding change is", interrupted: true });
+    // A reply says who wrote it, so switching the chat's agent later does not relabel it.
+    expect(chat.messages[1].agent).toMatchObject({ harness: "claude-shared", model: expect.any(String) });
     // The session survives: the harness's own transcript holds the partial turn.
     const argv = claude.runs[0].argv;
     expect(chat.session?.id).toBe(argv[argv.indexOf("--session-id") + 1]);

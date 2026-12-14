@@ -206,3 +206,26 @@ test("a hunk id in a reply reads as its file and line and opens that hunk", asyn
   await transcript.getByRole("button", { name: "idempotency.ts:1", exact: true }).click();
   await expect(hunkHeader(page, "a1b2c3d4e5f60003")).toBeInViewport();
 });
+
+test("switching the chat to another agent keeps each reply labelled by who wrote it", async ({ page }) => {
+  await page.getByTestId("chat-input").fill("What should I check first?");
+  await page.getByTestId("chat-send").click();
+  const authors = page.getByTestId("chat-author");
+  await expect(authors).toHaveCount(1, { timeout: 15000 });
+  await expect(authors.first()).toHaveText("Claude");
+
+  // Switched while the reply is still streaming: it keeps the agent it started on.
+  await page.getByTestId("chat-harness-select").selectOption("codex");
+  await expect(authors.first()).toHaveText("Claude");
+  await expect(page.getByTestId("chat-streaming")).toHaveCount(0, { timeout: 15000 });
+  // The model picker follows the harness: Codex's models, its default first.
+  await expect(page.getByTestId("chat-model-select").locator("option").first()).toHaveText("GPT-6.1 Sol (default)");
+  await expect(authors.first()).toHaveText("Claude");
+  await expect(authors.first()).toHaveAttribute("data-tip", "Claude Code · Opus");
+
+  await page.getByTestId("chat-input").fill("And then?");
+  await page.getByTestId("chat-send").click();
+  await expect(authors).toHaveCount(2, { timeout: 15000 });
+  await expect(authors.nth(1)).toHaveText("Codex");
+  await expect(authors.first()).toHaveText("Claude");
+});
