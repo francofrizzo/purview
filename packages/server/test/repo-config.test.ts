@@ -321,7 +321,7 @@ describe("effectiveConfig precedence", () => {
     expect(resolved.model.source).toBe("default");
     expect(resolved.effort!.source).toBe("default");
     // And "elsewhere" is not a harness this server has: that is an error, not a fallback.
-    expect(resolved.problem).toMatch(/"elsewhere" \(from the repo settings\) is not available here; available: claude-shared, claude-code/);
+    expect(resolved.problem).toMatch(/"elsewhere" \(from the repo settings\) is not available here; available: claude-shared, claude-code, codex/);
     expect(() => effectiveAnalysisAgent(key, root)).toThrow(/invalid_agent_config/);
   });
 
@@ -1107,7 +1107,7 @@ describe("/api/repos/:rkey/config", () => {
       'analysisAgent.effort: "extreme" is not one of Claude Code\'s effort levels: low, medium, high, none',
     );
     const harness = await put({ chatAgent: { harness: "elsewhere" } });
-    expect((await harness.json()).detail).toBe('chatAgent.harness: "elsewhere" is not available; available: claude-shared, claude-code');
+    expect((await harness.json()).detail).toBe('chatAgent.harness: "elsewhere" is not available; available: claude-shared, claude-code, codex');
     // A chat has no effort, a selection always names its harness, and the old flat fields are gone.
     expect((await put({ chatAgent: { harness: "claude-shared", effort: "high" } })).status).toBe(400);
     expect((await put({ analysisAgent: { model: "opus" } })).status).toBe(400);
@@ -1351,19 +1351,6 @@ describe("/api/config", () => {
 });
 
 describe("/api/agents", () => {
-  it("carries an experimental harness the PURVIEW_HARNESS override runs on, marked unlisted", async () => {
-    vi.stubEnv("PURVIEW_HARNESS", "codex");
-    try {
-      const body = await (await app.request("/api/agents")).json();
-      // A chat already on it needs its models; the settings pickers skip it.
-      expect(body.harnesses.map((h: { id: string; listed: boolean }) => [h.id, h.listed])).toEqual([
-        ["claude-shared", true],
-        ["claude-code", true],
-        ["codex", false],
-      ]);
-      expect(body.harnesses[2].models.map((m: { id: string }) => m.id)).toContain("gpt-6.1-sol");
-    } finally { vi.unstubAllEnvs(); }
-  });
   it("lists every harness's manifest, without its prompt vocabulary", async () => {
     const body = await (await app.request("/api/agents")).json();
     expect(body.default).toBe("claude-shared");
@@ -1379,6 +1366,7 @@ describe("/api/agents", () => {
         listed: true,
       },
       expect.objectContaining({ id: "claude-code", name: "Claude Code (Legacy)", listed: true }),
+      expect.objectContaining({ id: "codex", name: "Codex (experimental)", listed: true }),
     ]);
   });
 });

@@ -158,7 +158,6 @@ describe("POST /chat/handoff", () => {
   });
 
   it("hands shared chat to a fresh terminal with visible history, leaving the panel session intact", async () => {
-    vi.stubEnv("PURVIEW_EXPERIMENTAL_HARNESSES", "1");
     const cwd = path.join(root, "checkout with 'quotes'");
     fs.mkdirSync(cwd);
     seed({ session: { harness: "claude-shared", id: SESSION, cwd } });

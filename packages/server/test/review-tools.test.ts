@@ -275,26 +275,17 @@ it("creates, edits and trashes drafts through the real server, preserving bounda
   expect(readComments(key, root).map(c => c.body)).toEqual(["Published note"]);
 });
 
-it("defaults to Claude Code on the shared tools, lists Legacy beside it, and Codex only by opt-in", () => {
-  const previous = process.env.PURVIEW_EXPERIMENTAL_HARNESSES;
-  try {
-    delete process.env.PURVIEW_EXPERIMENTAL_HARNESSES;
-    expect(harnessIds()).toEqual(["claude-shared", "claude-code"]);
-    expect(getHarness().manifest).toMatchObject({ id: "claude-shared", name: "Claude Code" });
-    expect(getHarness("claude-code").manifest.name).toBe("Claude Code (Legacy)");
-    expect(() => getHarness("codex")).toThrow("Unknown agent harness");
-    process.env.PURVIEW_EXPERIMENTAL_HARNESSES = "1";
-    expect(harnessIds()).toEqual(["claude-shared", "claude-code", "codex"]);
-    const shared = reviewSystemPrompt(key, root, { task: "analysis", incremental: true });
-    expect(shared).toContain("INCREMENTAL:");
-    expect(shared).toContain("patch_units");
-    expect(shared).toContain("rewrite it whole with set_shape's summary");
-    expect(shared).toContain("patch only a field this revision made untrue");
-    expect(shared).not.toContain("reviewer-state");
-  } finally {
-    if (previous === undefined) delete process.env.PURVIEW_EXPERIMENTAL_HARNESSES;
-    else process.env.PURVIEW_EXPERIMENTAL_HARNESSES = previous;
-  }
+it("defaults to Claude Code on the shared tools, and lists Legacy and Codex beside it", () => {
+  expect(harnessIds()).toEqual(["claude-shared", "claude-code", "codex"]);
+  expect(getHarness().manifest).toMatchObject({ id: "claude-shared", name: "Claude Code" });
+  expect(getHarness("claude-code").manifest.name).toBe("Claude Code (Legacy)");
+  expect(getHarness("codex").manifest.name).toBe("Codex (experimental)");
+  const shared = reviewSystemPrompt(key, root, { task: "analysis", incremental: true });
+  expect(shared).toContain("INCREMENTAL:");
+  expect(shared).toContain("patch_units");
+  expect(shared).toContain("rewrite it whole with set_shape's summary");
+  expect(shared).toContain("patch only a field this revision made untrue");
+  expect(shared).not.toContain("reviewer-state");
 });
 
 it.skipIf(!process.env.PURVIEW_TEST_CODEX_BIN)("native Codex reads shared HTTP tools and cold-resumes with a fresh binding", async () => {
