@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 export const arms = {
-  "claude-code": { harness: "claude-code", model: "sonnet" },
   "claude-shared": { harness: "claude-shared", model: "sonnet" },
   codex: { harness: "codex", model: "gpt-6.1-sol" },
 };

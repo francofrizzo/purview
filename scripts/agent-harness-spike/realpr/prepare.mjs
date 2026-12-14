@@ -20,7 +20,6 @@ function checkTree(p) {
 }
 for (const n of PRS) checkTree(path.join(SRC, REPO, n));
 const ARMS = {
-  "claude-code":   { analysisAgent: { harness: "claude-code",   model: "sonnet",      effort: "medium" }, chatAgent: { harness: "claude-code",   model: "sonnet" } },
   "claude-shared": { analysisAgent: { harness: "claude-shared", model: "sonnet",      effort: "medium" }, chatAgent: { harness: "claude-shared", model: "sonnet" } },
   "codex":         { analysisAgent: { harness: "codex",         model: "gpt-6.1-sol", effort: "medium" }, chatAgent: { harness: "codex",         model: "gpt-6.1-sol" } },
 };

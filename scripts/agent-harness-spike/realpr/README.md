@@ -1,6 +1,6 @@
 # Comparación sobre PRs reales
 
-Comparación manual de `claude-code`, `claude-shared` y `codex`. Las corridas
+Comparación manual de `claude-shared` y `codex`. Las corridas
 gastan cuota: estos comandos son para una persona que autoriza ese gasto,
 no para CI. Los tests de abajo usan únicamente fixtures y HTTP local.
 

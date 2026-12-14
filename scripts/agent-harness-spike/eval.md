@@ -1,7 +1,14 @@
 # Evaluación funcional de la superficie compartida
 
-El runtime original (`--runtime spike`, default) es **opt-in y experimental**: no registra un adapter de Codex en el
-producto ni cambia el Claude que usa Purview hoy. Usa repos Git y stores Purview
+> **Estado actual (2026-12-14):** el runtime original del spike (`--runtime spike`:
+> `eval-harness.mjs`, `eval-mcp.mjs`, `eval-operations.mjs`) y el brazo
+> `claude-baseline` se borraron junto con el harness Claude Code legacy del producto.
+> `eval.mjs` corre siempre los adapters del producto (`eval-production.mjs`) con los
+> brazos `claude-shared` y `codex-shared`; el flag `--runtime` ya no existe. Lo que
+> sigue sobre el baseline y el runtime spike describe las tandas ya hechas y sus
+> reportes, que no se pueden reproducir con este checkout.
+
+La evaluación es **opt-in**. Usa repos Git y stores Purview
 reales pero sintéticos y descartables. No lee sesiones personales, no usa
 `~/.purview`, no publica nada y no escucha en 4779.
 
@@ -9,16 +16,14 @@ reales pero sintéticos y descartables. No lee sesiones personales, no usa
 cada conducta observada con su evidencia, el caso de eval que la capturaría y
 su estado. El protocolo de PRs reales está en [realpr/](realpr/README.md).
 
-**Integración posterior:** `--runtime production` usa los nuevos adapters y
-prompts del producto con los mismos casos y graders, sin reescribir los informes
-del spike. Ver [setup y siguiente handoff Mac](integration.md); el producto sólo
-ofrece los adapters nuevos con `PURVIEW_EXPERIMENTAL_HARNESSES=1`.
+**Integración posterior:** el runner usa los adapters y prompts del producto con
+los mismos casos y graders, sin reescribir los informes del spike. Ver
+[setup y siguiente handoff Mac](integration.md).
 
 ## Qué se compara
 
 | Brazo | Harness y permisos | Operaciones |
 | --- | --- | --- |
-| `claude-baseline` | Adapter, prompts y políticas actuales de Purview; binario fijado 2.1.305 | Tools nativas actuales, Bash y `reviewer-state` real |
 | `claude-shared` | Mismo binario/modelo/effort solicitado, sin tools nativas | MCP compartido |
 | `codex-shared` | app-server 0.163.0, perfil restringido y configuración controlada del spike | El mismo MCP compartido |
 
@@ -71,9 +76,9 @@ paráfrasis correctas por separado, sin reescribir el resultado estricto.
 Handoff opcional, con autorización de gasto en la Mac (6 corridas, no automático):
 
 ```sh
-node scripts/agent-harness-spike/eval.mjs --runtime production --run \
+node scripts/agent-harness-spike/eval.mjs --run \
   --cases documented-api-contradiction,large-documented-api-contradiction \
-  --arms claude-baseline,claude-shared,codex-shared --repeats 1 \
+  --arms claude-shared,codex-shared --repeats 1 \
   --claude-model claude-sonnet-5-5 --effort medium --timeout-ms 600000 \
   --out /tmp/purview-eval-documentation-nuevo.jsonl
 ```
@@ -214,8 +219,7 @@ node scripts/agent-harness-spike/eval.mjs --run --arms codex-shared \
   --out /tmp/purview-eval-codex-shared.jsonl
 ```
 
-También se pueden seleccionar los tres brazos con `--arms
-claude-baseline,claude-shared,codex-shared` (36 corridas). `--cases` acepta la lista
+Un solo brazo se elige con `--arms claude-shared` o `--arms codex-shared`. `--cases` acepta la lista
 separada por comas; `--repeats` admite 1..20; `--timeout-ms` 1.000..1.800.000.
 SIGINT/SIGTERM detienen el plan y cierran los procesos; terminar una llamada de
 startup/RPC de Codex puede demorar hasta su timeout de 20 segundos. SIGKILL/crash
@@ -268,7 +272,7 @@ operaciones pedidas o escribe estado cuenta como fallo y no inicia el segundo
 turno; su usage se conserva. `resumedSameSession` verifica la identidad, sin
 guardar el ID ni la ruta de sesión en el reporte.
 
-Con `--runtime production`, los brazos compartidos registran el resultado de cada
+Los brazos registran el resultado de cada
 operación MCP: `name`, `ok`, `code` en fallos y `durationMs`, sin argumentos,
 contenido ni rutas. `toolErrors` cuenta los fallos, incluso si después se reparan;
 no es por sí solo un fallo del caso. `permissionDenials` sigue siendo `null`:

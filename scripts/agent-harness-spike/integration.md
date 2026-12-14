@@ -5,6 +5,9 @@
 > Settings. Las selecciones guardadas antes con `claude-code` se leen una vez
 > como el nuevo default (`agentsVersion: 2`). Codex sigue experimental. Lo que
 > sigue es el registro de la integración tal como se hizo.
+>
+> **Estado (2026-12-14):** "Claude Code (Legacy)" se borró del producto, y con él
+> el runtime `spike` y el brazo `claude-baseline` de [eval.md](eval.md).
 
 Los adapters viven ahora en `packages/server/src/agent/{claude-shared,codex}`.
 No importan el spike. Nada es visible en la UI ni en el changelog; el Claude
@@ -118,16 +121,16 @@ No hay login automático. Claude conserva su HOME normal para su login existente
 
 ## Próxima comparación con modelos reales
 
-`--runtime production` evalúa los nuevos adapters **y prompts del producto**,
-con los mismos casos y graders históricos sin retocarlos. El default sigue siendo
-`--runtime spike`, para poder reproducir los informes anteriores. Dry-run:
+`eval.mjs` evalúa los adapters **y prompts del producto**, con los mismos casos
+y graders históricos sin retocarlos. El runtime `spike` y el brazo
+`claude-baseline` se borraron con el harness Claude Code legacy; sus informes
+quedan como historia. Dry-run:
 
 ```sh
-node scripts/agent-harness-spike/eval.mjs --runtime production \
-  --arms claude-baseline,claude-shared,codex-shared --repeats 1
+node scripts/agent-harness-spike/eval.mjs --repeats 1
 ```
 
-Después, agregar `--run --out <archivo-nuevo.jsonl>` inicia 12 corridas con cuota
+Después, agregar `--run --out <archivo-nuevo.jsonl>` inicia 8 corridas con cuota
 real. Empezar con una repetición; si funcionan, repetir tres veces. Incremental se
 puede pedir con `--cases incremental-analysis`. El runner ahora audita resultados
 de las operaciones MCP y habilita `resumed-incremental` en los brazos compartidos:

@@ -26,7 +26,7 @@ test("prepare pins local agents, preserves paths/overlays, rejects destructive d
   for (const f of ["meta.json", "chat.json", "analysis-job.json", "team-config.json"]) fs.writeFileSync(path.join(pr, f), "PRIVATE");
   const out = path.join(tmp, "out"), env = { PURVIEW_STATE_DIR: src };
   assert.equal((await run("prepare.mjs", [out, repo, "1"], env)).code, 0);
-  for (const arm of ["claude-code", "claude-shared", "codex"]) {
+  for (const arm of ["claude-shared", "codex"]) {
     const root = path.join(out, arm), local = JSON.parse(fs.readFileSync(path.join(root, repo, "repo.json")));
     assert.equal(local.analysisAgent.harness, arm); assert.equal(local.chatAgent.harness, arm);
     assert.equal(local.repoPath, "/dedicated"); assert.equal(local.autoAnalyze, false);

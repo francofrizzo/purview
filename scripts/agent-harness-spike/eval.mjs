@@ -8,13 +8,13 @@ import { EVAL_CASES, createEvalFixture } from "./eval-fixture.mjs";
 import { loadState, readEvents } from "../../packages/core/dist/index.js";
 import { readComments } from "../../packages/server/dist/comments.js";
 
-export const ARMS = ["claude-baseline", "claude-shared", "codex-shared"];
+export const ARMS = ["claude-shared", "codex-shared"];
 
 export function parseOptions(argv) {
-  const options = { run: false, arms: ARMS.slice(0, 2), cases: EVAL_CASES.filter(c => !c.optional).map(c => c.id), repeats: 3,
-    claudeModel: "sonnet", codexModel: "gpt-6.1-sol", effort: "medium", timeoutMs: 180000, runtime: "spike" };
+  const options = { run: false, arms: ARMS, cases: EVAL_CASES.filter(c => !c.optional).map(c => c.id), repeats: 3,
+    claudeModel: "sonnet", codexModel: "gpt-6.1-sol", effort: "medium", timeoutMs: 180000 };
   const fields = { "--arms": "arms", "--cases": "cases", "--repeats": "repeats", "--claude-model": "claudeModel",
-    "--codex-model": "codexModel", "--effort": "effort", "--timeout-ms": "timeoutMs", "--out": "out", "--runtime": "runtime" };
+    "--codex-model": "codexModel", "--effort": "effort", "--timeout-ms": "timeoutMs", "--out": "out" };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--run") { options.run = true; continue; }
@@ -31,10 +31,6 @@ export function parseOptions(argv) {
   if (!Number.isInteger(options.repeats) || options.repeats < 1 || options.repeats > 20) throw new Error("repeats must be 1..20");
   if (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1000 || options.timeoutMs > 1800000) throw new Error("timeout-ms must be 1000..1800000");
   if (!["low", "medium", "high"].includes(options.effort)) throw new Error("effort must be low, medium or high");
-  if (!["spike", "production"].includes(options.runtime)) throw new Error("runtime must be spike or production");
-  if (options.cases.includes("resumed-incremental") && options.arms.includes("claude-baseline")) {
-    throw new Error("resumed-incremental supports shared arms only; baseline changes system instructions across modes");
-  }
   for (const model of [options.claudeModel, options.codexModel]) if (!/^[a-zA-Z0-9_.:-]+$/.test(model)) throw new Error("Invalid model ID");
   if (options.run && !options.out) throw new Error("--run requires --out to a NEW JSONL file; this consumes model quota");
   return options;
@@ -43,7 +39,7 @@ export function parseOptions(argv) {
 export function runPlan(options) {
   const runs = [];
   for (let repeat = 1; repeat <= options.repeats; repeat++) for (const [index, caseId] of options.cases.entries()) {
-    // Counterbalance paired Claude order; don't reuse state or run concurrently.
+    // Counterbalance arm order; don't reuse state or run concurrently.
     const arms = (repeat + index) % 2 ? options.arms : [...options.arms].reverse();
     for (const arm of arms) runs.push({ repeat, caseId, arm });
   }
@@ -67,7 +63,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   // Loaded only after explicit opt-in. Never creates or imports a login.
-  const { runClaudeEval, runCodexEval } = await import(options.runtime === "production" ? "./eval-production.mjs" : "./eval-harness.mjs");
+  const { runClaudeEval, runCodexEval } = await import("./eval-production.mjs");
   const output = path.resolve(options.out);
   const fd = fs.openSync(output, "wx", 0o600);
   const write = value => { fs.writeSync(fd, JSON.stringify(value) + "\n"); fs.fsyncSync(fd); };
@@ -79,7 +75,7 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     write({ type: "manifest", schema: 1, createdAt: new Date().toISOString(), ...metadata(), options, plannedRuns: plan.length,
       limitations: ["Synthetic functional evaluation, not general review quality or a causal tool-only experiment.",
-        "Different prompts and harness context; Claude paired runs hold requested model and effort fixed.",
+        "Different harnesses and models per arm; requested effort is held fixed.",
         "Incremental/resume are optional synthetic cases; no human consent UX or production concurrency validation.",
         "Codex and Claude token/cost accounting is not directly comparable. Missing cost is unknown, never zero."] });
     for (const entry of plan) {
@@ -94,7 +90,7 @@ export async function main(argv = process.argv.slice(2)) {
         f = await createEvalFixture(entry.caseId, { revision: resumed ? 1 : 2 });
         const common = { effort: options.effort, timeoutMs: options.timeoutMs, signal: controller.signal };
         const invoke = (fixture, session) => entry.arm === "codex-shared" ? runCodexEval(fixture, { ...common, session, model: options.codexModel })
-          : runClaudeEval(fixture, { ...common, session, model: options.claudeModel, surface: entry.arm === "claude-baseline" ? "baseline" : "shared" });
+          : runClaudeEval(fixture, { ...common, session, model: options.claudeModel });
         let resumedSession;
         if (resumed) {
           phase = "warmup";

@@ -1,4 +1,4 @@
-// Evaluates the shipped-code-path adapters and prompts, not the prototype MCP.
+// Evaluates the shipped-code-path adapters and prompts.
 // Only this runner depends on the spike fixtures; production imports none of it.
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -8,13 +8,7 @@ import { claudeSharedHarness } from "../../packages/server/dist/agent/claude-sha
 import { codexHarness } from "../../packages/server/dist/agent/codex/index.js";
 import { reviewSystemPrompt, reviewRunPrompt } from "../../packages/server/dist/agent/review-tools/prompts.js";
 
-export async function runClaudeEval(fixture, opts) {
-  if (opts.surface === "baseline") {
-    const { runClaudeEval } = await import("./eval-harness.mjs");
-    return runClaudeEval(fixture, opts);
-  }
-  return run(fixture, claudeSharedHarness, opts);
-}
+export const runClaudeEval = (fixture, opts) => run(fixture, claudeSharedHarness, opts);
 export const runCodexEval = (fixture, opts) => run(fixture, codexHarness, opts);
 
 async function run(f, harness, { model, effort, timeoutMs, signal, session }) {
