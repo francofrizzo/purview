@@ -5,6 +5,15 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## 2026.12.14.2
+
+- **Codex as an agent.** Settings → Models offers Codex (experimental) beside Claude Code for analyses and the chat. It needs native Codex, logged in once for Purview.
+- **Agent picker in the chat.** The picker beside the model in the chat's toolbar switches the next message between Claude Code and Codex, keeping the conversation.
+- **Models from your agent.** The model pickers list the models your Claude Code and Codex offer, and Effort shows only the levels the chosen model takes, xhigh and max included.
+- **Smaller analysis runs.** An analysis reads the diff in a few large steps instead of many small ones, so it finishes sooner and uses fewer tokens.
+- **Claude Code (Legacy) removed.** Repos and chats set to it now run on Claude Code with the same model and effort; there is nothing to change.
+- **Fix:** a chat reply keeps the name of the agent that wrote it after you switch the chat to another one.
+
 ## 2026.12.14.1
 
 - **Notes to Amp threads.** On your own PRs that name an Amp thread, the Amp chip in the top bar sends your notes for agents there as you save them. Turn it on per PR from the chip, or for every PR in Settings → Amp.
