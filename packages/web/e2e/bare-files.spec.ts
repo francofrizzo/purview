@@ -17,6 +17,9 @@ test("a renamed file with no line changes is listed among its unit's files", asy
   await expect(row).toContainText("no line changes");
   await expect(row).toHaveAttribute("data-tip", /Renamed from src\/billing\/retry\.ts/);
   await expect(row).toBeDisabled();
+  // The diff draws it after the unit's hunks: its header, and what changed.
+  await expect(page.getByTestId("file-header-src/billing/retryPolicy.ts")).toBeVisible();
+  await expect(page.getByTestId("bare-file-src/billing/retryPolicy.ts")).toContainText("File renamed without changes, from src/billing/retry.ts");
 });
 
 test("a renamed file no unit holds is listed under Not in any unit", async ({ page }) => {
@@ -26,4 +29,5 @@ test("a renamed file no unit holds is listed under Not in any unit", async ({ pa
   await expect(group).toContainText("(2)");
   await group.getByRole("button").click();
   await expect(page.getByTestId("unplaced-file-rows")).toContainText("gateway.ts");
+  await expect(page.getByTestId("bare-file-src/billing/legacy/gateway.ts")).toContainText("File renamed without changes");
 });

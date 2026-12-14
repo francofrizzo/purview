@@ -123,6 +123,8 @@ function columns(s: string, tabSize: number): number {
 
 type FlatRow =
   | { type: "file"; key: string; path: string; file: FileEntry }
+  /** under the header of a file with no hunks (a pure rename, a binary): what changed instead */
+  | { type: "bare"; key: string; path: string; file: FileEntry }
   /** `seam`: not its file's first hunk here, so it draws the divider above it */
   | { type: "hunk"; key: string; hunkId: string; entry: HunkEntry; seam: boolean }
   /** the analysis's why, under a heart hunk's header (shown folded too) */
@@ -249,6 +251,12 @@ export interface DiffPaneProps {
   /** Files tab shows a single file and already names it in the pane header. */
   showFileRows?: boolean;
   emptyMessage?: string;
+  /**
+   * Files with no hunks (a pure rename, a binary, a mode change) this view
+   * holds: drawn after the hunks, each its header and a line saying what
+   * changed, since there are no lines to show.
+   */
+  bareFiles?: FileEntry[];
   /** drawn in the room left past the last hunk: what comes after this list */
   endOfList?: ReactNode;
   /** room above the first row, scrolled away with it: the list starts level with the panes beside it */
@@ -414,6 +422,7 @@ export function DiffPane({
   onNarrowChange,
   showFileRows = true,
   emptyMessage = "Nothing to show.",
+  bareFiles,
   endOfList,
   topGutter = 0,
   onQuote,
@@ -1455,8 +1464,19 @@ export function DiffPane({
       }
       pushGapAfter();
     }
+    for (const file of bareFiles ?? []) {
+      section++;
+      if (showFileRows) {
+        out.push({ type: "file", key: `f:${file.path}:bare`, path: file.path, file });
+        if (expandedFiles.has(file.path) && grouped.byFile.has(file.path)) {
+          out.push({ type: "filecomments", key: `xf:${file.path}`, path: file.path, replying: replyingIn({ file: file.path }) });
+        }
+      }
+      out.push({ type: "bare", key: `b:${file.path}`, path: file.path, file });
+    }
     return out;
   }, [
+    bareFiles,
     composeTarget,
     contextFiles,
     contextReveal,
@@ -2735,7 +2755,7 @@ export function DiffPane({
     virtualizer,
   ]);
 
-  if (!entries.length) {
+  if (!entries.length && !bareFiles?.length) {
     return (
       <div
         className="flex h-full items-center justify-center px-8 text-center text-sm"
@@ -3032,6 +3052,24 @@ export function DiffPane({
       );
     }
     if (row.type === "gap") return renderGap(row);
+    if (row.type === "bare") {
+      const f = row.file;
+      return (
+        <div
+          data-testid={`bare-file-${row.path}`}
+          className="border-b px-3 py-2 font-sans text-xs"
+          style={{ borderColor: "var(--border)", background: "var(--bg-inset)", color: "var(--fg-muted)" }}
+        >
+          <UiText>
+            {f.binary
+              ? "Binary file: no lines to show."
+              : f.status === "renamed" && f.oldPath
+                ? `File renamed without changes, from ${f.oldPath}.`
+                : "No line changes."}
+          </UiText>
+        </div>
+      );
+    }
     if (row.type === "elsewhere") {
       return (
         <div
@@ -3185,7 +3223,7 @@ export function DiffPane({
   }
 
   function renderDiffRow(
-    row: Exclude<FlatRow, { type: "gap" } | { type: "ctx" } | { type: "elsewhere" } | { type: "compose" }>,
+    row: Exclude<FlatRow, { type: "gap" } | { type: "ctx" } | { type: "elsewhere" } | { type: "compose" } | { type: "bare" }>,
   ) {
     if (row.type === "file") {
       const rollup = detail.state.files?.[row.path];

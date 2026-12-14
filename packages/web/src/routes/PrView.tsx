@@ -128,7 +128,7 @@ import { UNPLACED_TITLE, UnitSidebar } from "../components/UnitSidebar";
 import { SidebarRail } from "../components/SidebarRail";
 import { DiffSearchBar } from "../components/DiffSearchBar";
 import { orderUnitHunks, sortUnitsForDisplay, unitProgress } from "../lib/diffModel";
-import { heartOf, hunkIdsOf, skipOf } from "../lib/units";
+import { filesOf, heartOf, hunkIdsOf, skipOf } from "../lib/units";
 import { unitDisplayNumbers } from "../lib/unitOrder";
 import { buildDefinitionIndex } from "../lib/definitions";
 import { repoLabel } from "../lib/agentExport";
@@ -863,6 +863,21 @@ export function PrView() {
     () => (sinceChanged ? allEntries.filter((e) => sinceChanged.has(e.hunk.id)) : allEntries),
     [allEntries, sinceChanged],
   );
+  // Files with no hunks the pane shows after the hunks: the unit's own, the
+  // unplaced ones, or the file selected in the Files view. Not while the
+  // "since your review" filter is on: they have no changed hunks to show.
+  const bareShown = useMemo<FileEntry[]>(() => {
+    if (!detail || sinceChanged) return [];
+    const bare = (paths: Iterable<string>) => {
+      const want = new Set(paths);
+      return detail.files.files.filter((f) => want.has(f.path) && f.hunks.length === 0);
+    };
+    if (tab === "units") {
+      if (unplacedSelected) return unplacedBare;
+      return selectedUnit ? bare(filesOf(selectedUnit)) : [];
+    }
+    return selectedPath ? bare([selectedPath]) : [];
+  }, [detail, sinceChanged, tab, unplacedSelected, unplacedBare, selectedUnit, selectedPath]);
   /** The selected unit's heart, by hunk id: the segments the pane marks in each hunk. */
   const heart = useMemo<ReadonlyMap<string, readonly HeartMark[]> | undefined>(() => {
     if (tab !== "units" || !selectedUnit) return undefined;
@@ -2438,14 +2453,11 @@ export function PrView() {
               onUnitClick={onHunkUnitClick}
               renderFileMenu={generatedMenuFor}
               showFileRows={tab === "units"}
+              bareFiles={bareShown}
               emptyMessage={
                 tab === "units"
-                  ? (selectedUnit?.files?.length && !selectedUnit.hunks.length) || (unplacedSelected && !unplaced.length)
-                    ? "No line changes here: these files were renamed, or are binary, with no lines to show."
-                    : "Select a review unit to read its hunks."
-                  : selectedPath && detail.files.files.find((f) => f.path === selectedPath)?.hunks.length === 0
-                    ? "No line changes in this file: it was renamed, or is binary, with no lines to show."
-                    : "Select a file to read its diff."
+                  ? "Select a review unit to read its hunks."
+                  : "Select a file to read its diff."
               }
             />
           </div>
