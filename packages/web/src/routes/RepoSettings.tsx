@@ -905,7 +905,7 @@ export function AgentFields<T extends AgentSelection>({
     <>
       {offersHarnessChoice(agents) ? (
         <SelectField
-          label={`${title} agent`}
+          label={`${title} runs on`}
           testId={`${kind}-harness`}
           value={layer?.harness ?? null}
           effective={manifest?.name ?? resolved.harness}

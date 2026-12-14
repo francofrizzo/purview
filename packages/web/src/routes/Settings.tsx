@@ -68,7 +68,7 @@ const APP_SETTINGS_NAV: SettingsNavGroup[] = [
   {
     label: "Review",
     items: [
-      { id: "agents", title: "Agents" },
+      { id: "agents", title: "Models" },
       { id: "threads", title: "GitHub review threads" },
       { id: "your-prs", title: "Your pull requests" },
     ],
@@ -96,7 +96,7 @@ export function SettingsModal() {
       testId="settings-modal"
       icon={<IconSettings width={14} height={14} />}
       title="Settings"
-      subtitle="Appearance is stored in this browser; the agent defaults are stored on the server. Every change applies immediately."
+      subtitle="Appearance is stored in this browser; the model defaults are stored on the server. Every change applies immediately."
       onClose={close}
       actions={
         <button type="button" className="btn" onClick={reset}>
@@ -734,8 +734,8 @@ function AgentsSection() {
   return (
     <Section
       id="agents"
-      title="Agents"
-      hint="Which agent and model analysis runs and review chats use in every repo without its own setting. Runs go through the agent's own CLI on this machine, so this is what they cost you."
+      title="Models"
+      hint="Which model analysis runs and review chats use in every repo without its own setting, and through which CLI. Runs go through that CLI on this machine, so this is what they cost you."
     >
       {config.isLoading || agents.isLoading ? (
         <p className="text-2xs" style={{ color: "var(--fg-faint)" }}>
@@ -1101,7 +1101,7 @@ function GlobalAgentFields<T extends AgentSelection>({
     <div className="flex min-w-0 max-w-sm flex-col gap-2" data-testid={`${prefix}-agent`}>
       {choice ? (
         <GlobalSelectField
-          label={`${title} agent`}
+          label={`${title} runs on`}
           testId={`${prefix}-harness`}
           value={layer?.harness ?? null}
           fallback={manifestOf(agents, agents!.default)?.name ?? agents!.default}

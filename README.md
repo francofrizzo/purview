@@ -93,7 +93,7 @@ the review chat and nothing else.
 Then it asks for consent about cost, plainly: adding a PR starts a Claude analysis run
 automatically and every chat message starts another, both on **your own Claude account or
 subscription** through the `claude` CLI you are already signed into, both on Opus unless you
-change it (settings → Agents, or per repo). Answering the `[Y/n]` writes `autoAnalyze` to the
+change it (settings → Models, or per repo). Answering the `[Y/n]` writes `autoAnalyze` to the
 config, and it finishes with a box telling you the state
 dir, the port and the URL to open.
 
@@ -204,7 +204,7 @@ wait in Purview for you. Install it in any of three ways:
 ## Agent integration
 
 The skill flow above also runs by itself. The server drives an agent harness headlessly for
-two things, and Settings → Agents picks the harness that runs them. There are no API keys
+two things, and Settings → Models picks the harness that runs them. There are no API keys
 anywhere: each harness reuses its own CLI's login.
 
 - **Claude Code** (`claude-shared`, the default; needs Claude Code 2.1.305 or newer). Claude
@@ -243,7 +243,7 @@ quietly dropping it.
 the harness's CLI happens to default to, so what a run costs never depends on the CLI's own
 setting. An unset model is the harness's manifest default (**Opus** for Claude Code; pick
 Sonnet for cheaper runs). Set them per repo (repo settings → Analysis), for the whole machine
-(settings → Agents), or for your team by committing them; the layering is the one described in
+(settings → Models), or for your team by committing them; the layering is the one described in
 [Per-repo configuration](#per-repo-configuration). Only the models a harness's manifest lists
 are accepted — for Claude Code, the CLI aliases `sonnet`, `opus` and `haiku`, since full model
 ids change with every release.
@@ -286,7 +286,7 @@ with your clone). `reviewer-state base-file <key> <path>` prints a file as it wa
 merge base. Checkouts of merged, closed, archived or untracked PRs are removed at server
 startup and after archiving. If the managed checkout cannot be made (no matching remote,
 fetch fails) the run falls back to the behavior above. Set `"managedCheckouts": false` in
-`~/.purview/config.json` (or untick it under Settings → Agents) to turn it off.
+`~/.purview/config.json` (or untick it under Settings → Models) to turn it off.
 
 ## Per-repo configuration
 
