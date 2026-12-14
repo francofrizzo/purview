@@ -16,7 +16,7 @@ describe("analysisStatsRows", () => {
     ).toEqual([
       ["Duration", "3.4 min"],
       ["Turns", "20"],
-      ["Cost", "$1.14"],
+      ["Cost at API prices", "$1.14"],
       ["Output tokens", "16.9k"],
       ["Tool calls", "Bash 9 · Read 3 · Write 1"],
     ]);

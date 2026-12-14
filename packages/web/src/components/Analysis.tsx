@@ -46,7 +46,7 @@ export function analysisStatsRows(m: AnalysisMetrics): [string, string][] {
   if (model) rows.push(["Model", run?.effort ? `${model} · ${run.effort}` : model]);
   if (m.durationMs !== undefined) rows.push(["Duration", `${(m.durationMs / 60_000).toFixed(1)} min`]);
   if (m.turns !== undefined) rows.push(["Turns", String(m.turns)]);
-  if (m.costUsd !== undefined) rows.push(["Cost", `$${m.costUsd.toFixed(2)}`]);
+  if (m.costUsd !== undefined) rows.push(["Cost at API prices", `$${m.costUsd.toFixed(2)}`]);
   if (m.usage?.output !== undefined) rows.push(["Output tokens", `${(m.usage.output / 1000).toFixed(1)}k`]);
   const tools = Object.entries(m.toolCalls)
     .sort((a, b) => b[1] - a[1])
