@@ -235,6 +235,11 @@ export function actionLabel(name: string): string {
   return name;
 }
 
+/**
+ * Each `usage` event is the run's whole picture so far, not a delta: a
+ * consumer keeps the last one. `turns` is the number of model requests and
+ * `durationMs` the harness's own timing of the run, when it has one.
+ */
 export interface AgentUsage {
   inputTokens?: number;
   cacheCreationInputTokens?: number;

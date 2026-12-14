@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { stateRoot } from "@reviewer/core";
 import { startReviewTools } from "../review-tools/run.js";
-import type { AgentEvent, AgentHarness, AgentRunRequest, AgentSession, Exec, HarnessManifest } from "../types.js";
+import type { AgentEvent, AgentHarness, AgentRunRequest, AgentSession, AgentUsage, Exec, HarnessManifest } from "../types.js";
 
 /**
  * The oldest native Codex whose app-server configuration keys were verified
@@ -305,6 +305,10 @@ function run(request: AgentRunRequest) {
       const call = (method: string, params: unknown = {}) => new Promise<any>((resolve, reject) => {
         check(); const id = ++serial; pending.set(id, { resolve, reject }); send({ id, method, params });
       });
+      let usage: AgentUsage = {};
+      let requests = 0;
+      let lastTotal: string | undefined;
+      let turnStartedAt: number | undefined;
       let finishTurn: ((value: any) => void) | undefined;
       const turnDone = new Promise<any>(resolve => { finishTurn = resolve; });
       rejectWait = error => { for (const p of pending.values()) p.reject(error); pending.clear(); finishTurn?.({ status: "failed" }); };
@@ -316,8 +320,23 @@ function run(request: AgentRunRequest) {
           const p = message.params;
           if (message.method === "item/agentMessage/delta" && request.task.kind === "chat") emit({ type: "output-delta", text: p.delta });
           if (message.method === "item/completed" && p.item.type === "agentMessage") emit({ type: "output", text: p.item.text });
-          if (message.method === "thread/tokenUsage/updated") { const t = p.tokenUsage.total; emit({ type: "usage", usage: { inputTokens: t.inputTokens, outputTokens: t.outputTokens, cacheReadInputTokens: t.cachedInputTokens } }); }
-          if (message.method === "turn/completed") finishTurn?.(p.turn);
+          if (message.method === "thread/tokenUsage/updated") {
+            // Codex sends one of these after each model request with the
+            // thread's running total, so the number of distinct totals is the
+            // number of model requests in the turn: Claude's `num_turns`.
+            // A repeat of the same total (no new request) is not counted.
+            const t = p.tokenUsage.total; const key = JSON.stringify(t);
+            if (key !== lastTotal) { requests++; lastTotal = key; }
+            usage = { inputTokens: t.inputTokens, outputTokens: t.outputTokens, cacheReadInputTokens: t.cachedInputTokens, turns: requests };
+            emit({ type: "usage", usage });
+          }
+          if (message.method === "turn/completed") {
+            // Codex times the turn itself; if it does not say, the span from
+            // turn/start to here. Repeats the tokens: each usage event is whole.
+            const own = p.turn?.durationMs;
+            emit({ type: "usage", usage: { ...usage, durationMs: typeof own === "number" && Number.isFinite(own) ? own : Date.now() - (turnStartedAt ?? Date.now()) } });
+            finishTurn?.(p.turn);
+          }
         } catch { stop("Invalid Codex protocol"); }
       });
       await call("initialize", { clientInfo: { name: "purview", version: "1" }, capabilities: { experimentalApi: true } });
@@ -341,6 +360,7 @@ function run(request: AgentRunRequest) {
       if (resume && thread.id !== resume.id) throw new Error("Codex resumed a different session");
       session = { harness: "codex", id: thread.id, cwd: request.cwd, fingerprint: fingerprint(request.instructions) };
       emit({ type: "session", session, resolvedModel: thread.model, harnessVersion: acceptedVersion });
+      turnStartedAt = Date.now();
       await call("turn/start", { threadId: thread.id, input: [{ type: "text", text: request.prompt }] });
       const turn = await turnDone;
       if (turn.status !== "completed") throw new Error("Codex turn failed");

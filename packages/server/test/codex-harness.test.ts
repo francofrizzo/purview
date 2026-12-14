@@ -3,7 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentEvent, AgentRunRequest, AgentSession } from "../src/agent/types.js";
+import type { AgentEvent, AgentRunRequest, AgentSession, AgentUsage } from "../src/agent/types.js";
 
 const tools = vi.hoisted(() => ({ closed: 0, started: 0 }));
 vi.mock("../src/agent/review-tools/run.js", () => ({ startReviewTools: async (_request: unknown, _id: string, onAction: Function) => {
@@ -88,8 +88,11 @@ beforeEach(() => {
           if(m.method==='turn/start') {
             event('item/agentMessage/delta',{delta:'answer'});
             event('item/completed',{item:{type:'agentMessage',text:'answer'}});
-            event('thread/tokenUsage/updated',{tokenUsage:{total:{inputTokens:12,outputTokens:3,cachedInputTokens:2}}});
-            event('turn/completed',{turn:{id:'turn',status:'completed'}});
+            // Two model requests; the repeated total is not a third.
+            event('thread/tokenUsage/updated',{tokenUsage:{total:{totalTokens:10,inputTokens:8,outputTokens:2,cachedInputTokens:1}}});
+            event('thread/tokenUsage/updated',{tokenUsage:{total:{totalTokens:15,inputTokens:12,outputTokens:3,cachedInputTokens:2}}});
+            event('thread/tokenUsage/updated',{tokenUsage:{total:{totalTokens:15,inputTokens:12,outputTokens:3,cachedInputTokens:2}}});
+            event('turn/completed',{turn:{id:'turn',status:'completed',durationMs:mode==='no-duration'?null:4321}});
           }
         });`;
     }
@@ -111,12 +114,22 @@ describe("experimental Codex harness", () => {
     expect(terminal(events)).toMatchObject({ ok: true });
     expect(events).toContainEqual({ type: "output-delta", text: "answer" });
     expect(events).toContainEqual({ type: "output", text: "answer" });
-    expect(events).toContainEqual({ type: "usage", usage: { inputTokens: 12, outputTokens: 3, cacheReadInputTokens: 2 } });
+    // The last usage event carries the whole run: tokens, model requests, Codex's own turn time.
+    const usages = events.filter(e => e.type === "usage");
+    expect(usages.at(-1)).toEqual({ type: "usage", usage: { inputTokens: 12, outputTokens: 3, cacheReadInputTokens: 2, turns: 2, durationMs: 4321 } });
     expect(events.some(e => e.type === "action")).toBe(true);
     expect(configurations[0].mcp_servers.purview).toMatchObject({ required: true, enabled_tools: ["read_review"], default_tools_approval_mode: "approve" });
     expect(launchDirectories[0]).not.toBe(request().cwd);
     expect(existsSync(launchDirectories[0])).toBe(false);
     for (const child of children) expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+  });
+  it("times the turn itself when Codex reports no duration", async () => {
+    mode = "no-duration";
+    const events = await collect(codexHarness.run(request({ session: "new" })));
+    expect(terminal(events)).toMatchObject({ ok: true });
+    const last = events.filter(e => e.type === "usage").at(-1) as { usage: AgentUsage };
+    expect(last.usage).toMatchObject({ turns: 2, inputTokens: 12 });
+    expect(last.usage.durationMs).toBeGreaterThanOrEqual(0);
   });
   it("cold resumes the same thread with fresh owned binding and validates session identity", async () => {
     const first = await collect(codexHarness.run(request({ session: "new" })));
