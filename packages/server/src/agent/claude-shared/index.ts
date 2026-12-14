@@ -108,6 +108,10 @@ function run(request: AgentRunRequest) {
           permissionMode: "dontAsk", systemPrompt: request.instructions, model: request.model,
           effort: request.effort === "none" ? undefined : request.effort,
           partialMessages: request.task.kind === "chat", sessionId: resume ? undefined : id, resumeSessionId: resume?.id,
+          // Analysis instructions are large and the same in every run: keep
+          // Claude Code's per-machine sections (cwd, git status) out of the
+          // system prompt so the next analysis, of any PR, reads it from cache.
+          stableSystemPrompt: request.task.kind === "analysis",
         }).filter(arg => arg !== "--safe-mode"),
         "--restricted", "--setting-sources", "", "--disable-slash-commands",
         "--settings", JSON.stringify({ disableAllHooks: true, autoMemoryEnabled: false }),

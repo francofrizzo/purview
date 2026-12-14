@@ -10,6 +10,7 @@ import type { AgentEvent, AgentRun, AgentRunRequest } from "../src/agent/types.j
 
 let root: string;
 let mode: string;
+let spawned: string[][];
 const request = (extra: Partial<AgentRunRequest> = {}): AgentRunRequest => ({ task: { kind: "chat", reviewerCommands: [] },
   review: { root, key, revision: 1 }, cwd: root, prompt: "review", instructions: "Bound review", model: "sonnet", session: "new", ...extra });
 async function collect(run: AgentRun) { const events: AgentEvent[] = []; for await (const event of run.events) events.push(event); return events; }
@@ -19,10 +20,12 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-claude-shared-"));
   buildFixture(root);
   mode = "ok";
+  spawned = [];
   const binary = path.join(root, "claude-version");
   fs.writeFileSync(binary, "#!/bin/sh\nprintf '2.1.305 (Claude Code)\\n'\n", { mode: 0o700 });
   vi.stubEnv("PURVIEW_CLAUDE_BIN", binary);
   setSharedClaudeSpawner((_command, args, opts) => {
+    spawned.push(args);
     const session = args[args.indexOf(args.includes("--resume") ? "--resume" : "--session-id") + 1];
     const at = args.indexOf("--allowedTools");
     const allowed = at < 0 ? [] : args.slice(at + 1).filter(a => a.startsWith("mcp__purview__"));
@@ -80,6 +83,14 @@ it("checks capabilities on the init event: only review tools, with the MCP conne
   mode = "no-mcp";
   expect(terminal(await collect(claudeSharedHarness.run(request())))).toMatchObject({ ok: false, error: expect.stringMatching(/^Unexpected Claude session/) });
 });
+it("keeps an analysis's system prompt the same in every run, so it caches across PRs", async () => {
+  await collect(claudeSharedHarness.run(request({ task: { kind: "analysis", scratchDir: root, reviewerCommands: [] },
+    review: { root, key, revision: 1, analysisMode: "initial" } })));
+  await collect(claudeSharedHarness.run(request()));
+  expect(spawned[0]).toContain("--exclude-dynamic-system-prompt-sections");
+  expect(spawned[1]).not.toContain("--exclude-dynamic-system-prompt-sections");
+});
+
 it("treats a native error result as failure even on exit zero", async () => {
   mode = "error";
   expect(terminal(await collect(claudeSharedHarness.run(request())))).toMatchObject({ ok: false, error: "Claude returned an error result" });

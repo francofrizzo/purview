@@ -138,12 +138,22 @@ it("gives the shared analysis the writing guide and the language, and leaves the
   writeConfig({ analysisLanguage: "English" }, root);
 });
 
+it("serves a diff as text, naming the hunk again on a page that starts inside one", async () => {
+  const ops = createReviewOperations(request("chat"), "test");
+  const whole = await ops.execute("review_diff", {}) as any;
+  expect(whole.items).toBeUndefined();
+  const lines = whole.text.split("\n");
+  expect(lines[0]).toMatch(/^=== src\/foo\.ts   [0-9a-f]+/);
+  const second = await ops.execute("review_diff", { limit: 1, cursor: (await ops.execute("review_diff", { limit: 1 }) as any).nextCursor }) as any;
+  expect(second.text).toBe(`=== src/foo.ts   ${lines[0].split(/\s+/)[2]}   (continued)\n${lines[1]}`);
+});
+
 it("paginates with source lines, rejects mismatched cursors and confines real paths", async () => {
   const ops = createReviewOperations(request("chat"), "test");
   const first = await ops.execute("read_code", { path: "src/foo.ts", limit: 2 }) as any;
-  expect(first.items.map((l: any) => l.text)).toEqual(["needle", "other"]);
+  expect(first.text).toBe("1\tneedle\n2\tother");
   const second = await ops.execute("read_code", { path: "src/foo.ts", cursor: first.nextCursor }) as any;
-  expect(second.items[0]).toMatchObject({ line: 3, text: "needle" });
+  expect(second.text.split("\n")[0]).toBe("3\tneedle");
   await expect(ops.execute("read_code", { path: "src/foo.ts", start: 2, cursor: first.nextCursor })).rejects.toMatchObject({ code: "stale_cursor" });
   fs.writeFileSync(path.join(root, "private"), "private sentinel");
   fs.symlinkSync(path.join(root, "private"), path.join(checkout, "escape"));
@@ -151,8 +161,12 @@ it("paginates with source lines, rejects mismatched cursors and confines real pa
   for (const name of ["../private", "escape", ".git/config", "git-alias"]) {
     await expect(ops.execute("read_code", { path: name })).rejects.toMatchObject({ code: "outside_checkout" });
   }
+  fs.writeFileSync(path.join(checkout, "src/long.ts"), "x".repeat(2500) + "\nshort\n");
+  expect((await ops.execute("read_code", { path: "src/long.ts" }) as any).text).toBe(`1\t${"x".repeat(2000)} [line truncated]\n2\tshort\n3\t`);
+  // Wider context than the old cap of 5, for a model that asks for it.
+  expect((await ops.execute("search_code", { patterns: ["other"], include: "src/foo.ts", context: 10 }) as any).text).toBe("src/foo.ts:2\n1\tneedle\n2\tother\n3\tneedle\n4\t");
   const found = await ops.execute("search_code", { patterns: ["needle"], context: 0 }) as any;
-  expect(found.items.map((m: any) => m.line)).toEqual([1, 3]);
+  expect(found.text).toBe("src/foo.ts:1\n1\tneedle\n\nsrc/foo.ts:3\n3\tneedle");
   await expect(ops.execute("set_analysis", analysis())).rejects.toMatchObject({ code: "operation_not_granted" });
 });
 
