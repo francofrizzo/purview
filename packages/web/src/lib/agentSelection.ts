@@ -50,11 +50,16 @@ export function editSelection<T extends AgentSelection>(
   value: string | null,
   resolvedHarness: string,
   inherited: string | null,
+  /** the harness's manifest: a model change then drops a pinned effort the new model does not take */
+  manifest?: HarnessManifest,
 ): T | null {
   if (field === "harness") return value === null ? null : ({ harness: value } as T);
   const next: AgentSelection = { ...(layer ?? { harness: resolvedHarness }) };
   if (value === null) delete next[field];
   else next[field] = value;
+  if (field === "model" && manifest && next.effort !== undefined && !effortsOf(manifest, next.model ?? manifest.defaults.model).includes(next.effort)) {
+    delete next.effort;
+  }
   if (next.model === undefined && next.effort === undefined && next.harness === inherited) return null;
   return next as T;
 }
@@ -73,8 +78,14 @@ export function modelOptions(manifest: HarnessManifest | undefined): PickerOptio
   return (manifest?.models ?? []).map((m) => ({ value: m.id, label: m.label }));
 }
 
-export function effortOptions(manifest: HarnessManifest | undefined): PickerOption[] {
-  return (manifest?.efforts ?? []).map((e) => ({
+/** The effort levels `model` takes: its own list, or the harness's. */
+export function effortsOf(manifest: HarnessManifest, model: string | undefined): string[] {
+  return manifest.models.find((m) => m.id === model)?.efforts ?? manifest.efforts;
+}
+
+/** The efforts to offer: the ones `model` takes, when it is known. */
+export function effortOptions(manifest: HarnessManifest | undefined, model?: string): PickerOption[] {
+  return (manifest ? effortsOf(manifest, model) : []).map((e) => ({
     value: e,
     label: e,
     title: e === "none" ? `Set no effort level at all, leaving it to ${manifest!.name}` : undefined,

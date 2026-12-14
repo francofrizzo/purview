@@ -899,7 +899,7 @@ export function AgentFields<T extends AgentSelection>({
   const manifest = manifestOf(agents, resolved.harness);
   const inherited = inheritedHarness(agents, layer, resolved.harness);
   const edit = (field: "harness" | "model" | "effort", value: string | null) =>
-    onChange(editSelection(layer, field, value, resolved.harness, inherited));
+    onChange(editSelection(layer, field, value, resolved.harness, inherited, manifest));
   const title = kind === "analysis" ? "Analysis" : "Chat";
   return (
     <>
@@ -933,7 +933,7 @@ export function AgentFields<T extends AgentSelection>({
           effective={resolved.effort}
           source={resolved.sources.effort}
           disabled={disabled}
-          options={effortOptions(manifest)}
+          options={effortOptions(manifest, resolved.model)}
           onChange={(v) => edit("effort", v)}
         />
       ) : null}

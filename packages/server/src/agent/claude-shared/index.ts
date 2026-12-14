@@ -1,9 +1,12 @@
 import { promisify } from "node:util";
 import { spawn, execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import { createInterface } from "node:readline";
 import path from "node:path";
 import { stateRoot } from "@reviewer/core";
+import { log } from "../../log.js";
 import { handoffCommand } from "./handoff.js";
 import { buildArgv, translate } from "./protocol.js";
 import { superviseProcess, type ProcessSpawner } from "../process-runner.js";
@@ -199,8 +202,116 @@ const manifest: HarnessManifest = {
   capabilities: { resume: true, handoff: true },
 };
 
+/** The efforts Purview offers on Claude Code, in order; "none" (omit `--effort`) is always offered too. */
+const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** One entry of the CLI's model list (its `initialize` control response), as far as Purview reads it. */
+export interface ClaudeModel {
+  value: string;
+  displayName?: string;
+  supportsEffort?: boolean;
+  supportedEffortLevels?: string[];
+}
+
+/**
+ * The manifest's models, efforts and defaults for the models Claude Code
+ * lists: every one but "default" (whatever the user's own Claude Code
+ * defaults to, which a run must never depend on), each with the efforts it
+ * takes. Opus at medium stays the default while it is listed. Undefined when
+ * nothing usable is left.
+ */
+export function claudeManifestFromModels(listed: ClaudeModel[]): Pick<HarnessManifest, "models" | "efforts" | "defaults"> | undefined {
+  const models = listed
+    .filter((m) => typeof m.value === "string" && m.value && m.value !== "default")
+    .map((m) => ({
+      id: m.value,
+      label: m.displayName || m.value,
+      efforts: [...(m.supportsEffort ? CLAUDE_EFFORTS.filter((e) => (m.supportedEffortLevels ?? []).includes(e)) : []), "none"],
+    }));
+  if (!models.length) return undefined;
+  const efforts = [...CLAUDE_EFFORTS.filter((e) => models.some((m) => m.efforts.includes(e))), "none"];
+  const model = models.find((m) => m.id === FALLBACK.defaults.model) ?? models[0];
+  return { models, efforts, defaults: { model: model.id, effort: model.efforts.includes("medium") ? "medium" : model.efforts[0] } };
+}
+
+/**
+ * Asks the CLI for its models: a headless session with the same lockdown as
+ * a run (no tools, no MCP, no hooks, no user settings) that is sent only the
+ * `initialize` control request, never a prompt, so it costs nothing.
+ */
+async function listClaudeModels(timeoutMs: number): Promise<ClaudeModel[]> {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "purview-claude-models-"));
+  const argv = [
+    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", "",
+    "--restricted", "--setting-sources", "", "--disable-slash-commands",
+    "--settings", JSON.stringify({ disableAllHooks: true, autoMemoryEnabled: false }),
+    "--mcp-config", JSON.stringify({ mcpServers: {} }),
+  ];
+  // Without CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: with it the CLI skips
+  // fetching its model catalog and lists a short built-in fallback (bare
+  // labels, no older models). Runs keep it; this call sends no prompt.
+  const { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: _quiet, ...env } = environment();
+  const child = spawner(executable(), argv, { cwd, env });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    child.stderr?.resume();
+    return await new Promise<ClaudeModel[]>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("Claude Code model list timed out")), timeoutMs);
+      child.on("error", () => reject(new Error("Claude Code could not start")));
+      child.on("exit", () => reject(new Error("Claude Code exited before listing its models")));
+      createInterface({ input: child.stdout! }).on("line", (line) => {
+        try {
+          const message = JSON.parse(line);
+          if (message.type !== "control_response" || message.response?.request_id !== "models") return;
+          const models = message.response?.response?.models;
+          if (Array.isArray(models)) resolve(models);
+          else reject(new Error("Claude Code listed no models"));
+        } catch { /* not a JSON line: ignore */ }
+      });
+      child.stdin?.write(JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } }) + "\n");
+    });
+  } finally {
+    clearTimeout(timer);
+    child.stdin?.end();
+    child.kill("SIGKILL");
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+/** The list the manifest starts with, and keeps when Claude Code cannot be asked. */
+const FALLBACK = { models: manifest.models, efforts: manifest.efforts, defaults: manifest.defaults };
+const KEEP_MS = 60 * 60_000;
+const RETRY_MS = 60_000;
+let fetched: { at: number; ok: boolean; promise: Promise<void> } | undefined;
+
+/**
+ * Brings the manifest's models from Claude Code itself. One answer is kept
+ * for an hour; a failure (no CLI, an old one) keeps the fallback list and is
+ * retried after a minute. Never throws.
+ */
+export function refreshClaudeModels(timeoutMs = 15_000): Promise<void> {
+  if (fetched && Date.now() - fetched.at < (fetched.ok ? KEEP_MS : RETRY_MS)) return fetched.promise;
+  const entry: { at: number; ok: boolean; promise: Promise<void> } = { at: Date.now(), ok: false, promise: Promise.resolve() };
+  entry.promise = listClaudeModels(timeoutMs).then((listed) => {
+    const next = claudeManifestFromModels(listed);
+    if (!next) throw new Error("Claude Code listed no usable models");
+    Object.assign(manifest, next);
+    entry.ok = true;
+    log.info("claude", "models", { models: next.models.map((m) => m.id).join(", ") });
+  }).catch((e: unknown) => { log.warn("claude", "model list failed", { reason: e instanceof Error ? e.message : String(e) }); });
+  fetched = entry;
+  return entry.promise;
+}
+
+/** Tests: forget what Claude Code said and go back to the fallback list. */
+export function resetClaudeModels(): void {
+  fetched = undefined;
+  Object.assign(manifest, FALLBACK);
+}
+
 export const claudeSharedHarness: AgentHarness = {
   manifest,
+  refreshModels: () => refreshClaudeModels(),
   canResume, run,
   createHandoff(context) {
     // The context file refers to other roots (state, skill docs);

@@ -17,7 +17,7 @@ import {
 } from "@reviewer/core";
 import { configExists, readConfig, type ReviewerConfig } from "./config.js";
 import { DEFAULT_HARNESS, findHarness, harnessIds, harnessOverride, harnessOverrideRaw } from "./agent/registry.js";
-import type { HarnessId } from "./agent/types.js";
+import { effortsFor, type HarnessId } from "./agent/types.js";
 import { HttpError } from "./http-error.js";
 
 /**
@@ -169,7 +169,8 @@ export function resolveAgent(
   };
 
   const model = pick("model", found?.manifest.defaults.model, found?.manifest.models.map((m) => m.id));
-  const effort = withEffort ? pick("effort", found?.manifest.defaults.effort, found?.manifest.efforts) : undefined;
+  // The efforts the chosen model takes, not every effort the harness knows.
+  const effort = withEffort ? pick("effort", found?.manifest.defaults.effort, found ? effortsFor(found.manifest, model.value) : undefined) : undefined;
   return {
     harness,
     model,
@@ -504,11 +505,13 @@ export function checkAgentSelection<T extends AgentSelection | ChatAgentSelectio
     );
   }
   const effort = (selection as AgentSelection).effort;
-  if (effort !== undefined && !efforts.includes(effort)) {
+  // With the model pinned beside it, the effort must be one that model takes.
+  const allowed = selection.model !== undefined ? effortsFor(harness.manifest, selection.model) : efforts;
+  if (effort !== undefined && !allowed.includes(effort)) {
     throw new HttpError(
       400,
       "invalid_body",
-      `${apiField}.effort: "${effort}" is not one of ${name}'s effort levels: ${efforts.join(", ")}`,
+      `${apiField}.effort: "${effort}" is not one of ${selection.model !== undefined ? `${selection.model}'s` : `${name}'s`} effort levels: ${allowed.join(", ")}`,
     );
   }
   return selection;

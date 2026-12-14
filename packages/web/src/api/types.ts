@@ -1239,7 +1239,8 @@ export interface HarnessManifest {
   name: string;
   /** what the agent is called in copy, e.g. "Claude" */
   agentName: string;
-  models: { id: string; label: string }[];
+  /** a model with `efforts` takes only those effort levels */
+  models: { id: string; label: string; efforts?: string[] }[];
   /** "none" is a real, pinnable value: set no effort at all */
   efforts: string[];
   defaults: { model: string; effort: string };

@@ -16,15 +16,23 @@ export type HarnessId = "claude-shared" | "codex" | (string & {});
 
 /* ------------------------------------------------------------- manifest */
 
+/** The effort levels `model` takes: its own list, or the harness's. */
+export function effortsFor(manifest: Pick<HarnessManifest, "models" | "efforts">, model: string | undefined): string[] {
+  return manifest.models.find((m) => m.id === model)?.efforts ?? manifest.efforts;
+}
+
 export interface HarnessManifest {
   id: HarnessId;
   /** the product, e.g. "Claude Code" */
   name: string;
   /** what the agent is called in copy, e.g. "Claude" */
   agentName: string;
-  /** the models a selection may name; ids are what `AgentRunRequest.model` takes */
-  models: { id: string; label: string }[];
-  /** the effort levels a selection may name ("none": set no effort at all) */
+  /**
+   * The models a selection may name; ids are what `AgentRunRequest.model`
+   * takes. A model with `efforts` takes only those effort levels.
+   */
+  models: { id: string; label: string; efforts?: string[] }[];
+  /** every effort level a selection may name, across the models ("none": set no effort at all) */
   efforts: string[];
   /**
    * What an unset model or effort resolves to. Always explicit: a run must

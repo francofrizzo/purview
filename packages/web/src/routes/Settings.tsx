@@ -1093,7 +1093,7 @@ function GlobalAgentFields<T extends AgentSelection>({
   const manifest = manifestOf(agents, resolved.harness);
   const inherited = inheritedHarness(agents, layer, resolved.harness);
   const edit = (field: "harness" | "model" | "effort", value: string | null) =>
-    onChange(editSelection(layer, field, value, resolved.harness, inherited));
+    onChange(editSelection(layer, field, value, resolved.harness, inherited, manifest));
   const title = kind === "analysis" ? "Analysis" : "Chat";
   const prefix = `global-${kind}`;
   const choice = offersHarnessChoice(agents);
@@ -1132,7 +1132,7 @@ function GlobalAgentFields<T extends AgentSelection>({
             value={layer?.effort ?? null}
             fallback={manifest?.defaults.effort ?? resolved.effort ?? ""}
             disabled={disabled}
-            options={effortOptions(manifest)}
+            options={effortOptions(manifest, resolved.model)}
             onChange={(v) => edit("effort", v)}
           />
         ) : null}

@@ -177,18 +177,22 @@ describe("experimental Codex harness", () => {
 
 describe("Codex models", () => {
   const effort = (reasoningEffort: string) => ({ reasoningEffort });
-  it("offers the visible models, the efforts all of them take, and Codex's default model", () => {
+  it("offers the visible models, each with the efforts it takes, and Codex's default model", () => {
     expect(manifestFromModels([
       { model: "a", displayName: "A", supportedReasoningEfforts: ["low", "medium", "high", "ultra"].map(effort) },
       { model: "b", displayName: "B", isDefault: true, supportedReasoningEfforts: ["low", "high", "ultra"].map(effort) },
       { model: "c", hidden: true, supportedReasoningEfforts: [effort("low")] },
-    ])).toEqual({ models: [{ id: "a", label: "A" }, { id: "b", label: "B" }], efforts: ["low", "high"], defaults: { model: "b", effort: "low" } });
+    ])).toEqual({
+      models: [{ id: "a", label: "A", efforts: ["low", "medium", "high"] }, { id: "b", label: "B", efforts: ["low", "high"] }],
+      efforts: ["low", "medium", "high"],
+      defaults: { model: "b", effort: "low" },
+    });
     expect(manifestFromModels([])).toBeUndefined();
     expect(manifestFromModels([{ model: "a", supportedReasoningEfforts: [effort("ultra")] }])).toBeUndefined();
   });
   it("takes the manifest's models from the app-server on the private login, across pages", async () => {
     await refreshCodexModels(root, 2000);
-    expect(codexHarness.manifest.models).toEqual([{ id: "gpt-6.3-astra", label: "GPT-6.3-Astra" }, { id: "gpt-6.1-sol", label: "GPT-6.1-Sol" }]);
+    expect(codexHarness.manifest.models.map((m) => [m.id, m.label])).toEqual([["gpt-6.3-astra", "GPT-6.3-Astra"], ["gpt-6.1-sol", "GPT-6.1-Sol"]]);
     expect(codexHarness.manifest.efforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(codexHarness.manifest.defaults).toEqual({ model: "gpt-6.3-astra", effort: "medium" });
     // Same lockdown as a run: no tools at all.

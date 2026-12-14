@@ -138,17 +138,21 @@ export interface CodexModel {
 
 /**
  * The manifest's models, efforts and defaults for the models Codex lists:
- * the visible ones, the efforts every one of them takes, Codex's own default
- * model. Undefined when nothing usable is left.
+ * the visible ones, each with the efforts it takes (of those Purview offers),
+ * and Codex's own default model. Undefined when nothing usable is left.
  */
 export function manifestFromModels(listed: CodexModel[]): Pick<HarnessManifest, "models" | "efforts" | "defaults"> | undefined {
-  const shown = listed.filter((m) => !m.hidden && typeof m.model === "string" && m.model);
-  const efforts = OFFERED_EFFORTS.filter((e) => shown.every((m) => (m.supportedReasoningEfforts ?? []).some((o) => o.reasoningEffort === e)));
-  if (!shown.length || !efforts.length) return undefined;
+  const shown = listed
+    .filter((m) => !m.hidden && typeof m.model === "string" && m.model)
+    .map((m) => ({ ...m, efforts: OFFERED_EFFORTS.filter((e) => (m.supportedReasoningEfforts ?? []).some((o) => o.reasoningEffort === e)) }))
+    .filter((m) => m.efforts.length);
+  if (!shown.length) return undefined;
+  const efforts = OFFERED_EFFORTS.filter((e) => shown.some((m) => m.efforts.includes(e)));
+  const model = shown.find((m) => m.isDefault) ?? shown[0];
   return {
-    models: shown.map((m) => ({ id: m.model, label: m.displayName || m.model })),
+    models: shown.map((m) => ({ id: m.model, label: m.displayName || m.model, efforts: m.efforts })),
     efforts,
-    defaults: { model: (shown.find((m) => m.isDefault) ?? shown[0]).model, effort: efforts.includes("medium") ? "medium" : efforts[0] },
+    defaults: { model: model.model, effort: model.efforts.includes("medium") ? "medium" : model.efforts[0] },
   };
 }
 

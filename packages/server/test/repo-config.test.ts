@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spawn as spawnChild } from "node:child_process";
+import { resetClaudeModels, setSharedClaudeSpawner } from "../src/agent/claude-shared/index.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1372,7 +1374,26 @@ describe("/api/config", () => {
 });
 
 describe("/api/agents", () => {
-  it("lists every harness's manifest, without its prompt vocabulary", async () => {
+  // A stand-in CLI that answers the model-list request with two models, the
+  // second taking no effort, and "default", which Purview never offers.
+  beforeEach(() => {
+    resetClaudeModels();
+    setSharedClaudeSpawner((_command, args, opts) => {
+      expect(args).toEqual(expect.arrayContaining(["--input-format", "stream-json", "--restricted", "--strict-mcp-config"]));
+      expect(opts.env).not.toHaveProperty("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
+      const models = [
+        { value: "default", displayName: "Default (recommended)", supportsEffort: true, supportedEffortLevels: ["low"] },
+        { value: "opus", displayName: "Opus 5.5", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] },
+        { value: "claude-haiku-4-5", displayName: "Haiku 4.5" },
+      ];
+      const script = `require('node:readline').createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);
+        console.log(JSON.stringify({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{models:${JSON.stringify(models)}}}}));});`;
+      return spawnChild(process.execPath, ["-e", script], { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    });
+  });
+  afterEach(() => { setSharedClaudeSpawner(null); resetClaudeModels(); });
+
+  it("lists every harness's manifest with the models its CLI offers, without its prompt vocabulary", async () => {
     const body = await (await app.request("/api/agents")).json();
     expect(body.default).toBe("claude-shared");
     expect(body.harnesses).toEqual([
@@ -1380,14 +1401,25 @@ describe("/api/agents", () => {
         id: "claude-shared",
         name: "Claude Code",
         agentName: "Claude",
-        models: expect.arrayContaining([expect.objectContaining({ id: "sonnet" })]),
-        efforts: ["low", "medium", "high", "none"],
+        models: [
+          { id: "opus", label: "Opus 5.5", efforts: ["low", "medium", "high", "xhigh", "max", "none"] },
+          { id: "claude-haiku-4-5", label: "Haiku 4.5", efforts: ["none"] },
+        ],
+        efforts: ["low", "medium", "high", "xhigh", "max", "none"],
         defaults: { model: "opus", effort: "medium" },
         capabilities: { resume: true, handoff: true },
         listed: true,
       },
       expect.objectContaining({ id: "codex", name: "Codex (experimental)", listed: true }),
     ]);
+  });
+
+  it("refuses an effort the pinned model does not take", async () => {
+    await app.request("/api/agents");
+    const res = await app.request("/api/config", { method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ analysisAgent: { harness: "claude-shared", model: "claude-haiku-4-5", effort: "high" } }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).detail).toContain(`"high" is not one of claude-haiku-4-5's effort levels: none`);
   });
 });
 

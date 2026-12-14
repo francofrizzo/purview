@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentsInfo, HarnessManifest } from "../api/types";
-import { editSelection, inheritedHarness } from "./agentSelection";
+import { editSelection, effortOptions, inheritedHarness } from "./agentSelection";
 
 const CC = "claude-shared";
 const harness = (id: string): HarnessManifest => ({
@@ -14,6 +14,25 @@ const harness = (id: string): HarnessManifest => ({
 });
 const ONE: AgentsInfo = { default: CC, harnesses: [harness(CC)] };
 const TWO: AgentsInfo = { default: CC, harnesses: [harness(CC), harness("other")] };
+
+describe("efforts per model", () => {
+  const manifest: HarnessManifest = {
+    ...harness(CC),
+    models: [{ id: "opus", label: "Opus", efforts: ["low", "xhigh", "none"] }, { id: "old", label: "Old", efforts: ["none"] }],
+    efforts: ["low", "xhigh", "none"],
+    defaults: { model: "opus", effort: "low" },
+  };
+
+  it("offers only the efforts the model takes", () => {
+    expect(effortOptions(manifest, "old").map((o) => o.value)).toEqual(["none"]);
+    expect(effortOptions(manifest, "opus").map((o) => o.value)).toEqual(["low", "xhigh", "none"]);
+  });
+
+  it("drops a pinned effort the newly picked model does not take, and keeps one it does", () => {
+    expect(editSelection({ harness: CC, model: "opus", effort: "xhigh" }, "model", "old", CC, CC, manifest)).toEqual({ harness: CC, model: "old" });
+    expect(editSelection({ harness: CC, model: "old", effort: "none" }, "model", "opus", CC, CC, manifest)).toEqual({ harness: CC, model: "opus", effort: "none" });
+  });
+});
 
 describe("editSelection", () => {
   it("pins a model on the harness the layer runs on when it names none", () => {
