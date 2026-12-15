@@ -7,6 +7,7 @@ import * as core from "@reviewer/core";
 import { readThreadsCache } from "../../github-threads.js";
 import { experimentOn } from "../../config.js";
 import { agentChangeRefusal, readComments } from "../../comments.js";
+import { parseBlamePorcelain } from "../../blame-porcelain.js";
 import type { AgentAction, AgentRunRequest } from "../types.js";
 
 /** An object argument's name for the reader: its title, id, path or term. */
@@ -329,22 +330,11 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
       path: relativePath, start: z.number().int().positive(), end: z.number().int().positive(),
     }).strict().refine(a => a.end >= a.start && a.end - a.start <= 400, { message: "Use an ordered range of at most 401 lines." }), args => {
       const output = git(["blame", "--porcelain", "-L", `${args.start},${args.end}`, "--", safeRelative(args.path)]);
-      const commits = new Map<string, { author: string; date: string; summary: string }>();
-      const rows: { line: number; sha: string; author: string; date: string; summary: string }[] = [];
-      let sha = "", line = 0;
-      for (const text of output.split("\n")) {
-        const header = /^([0-9a-f]{40,64}) \d+ (\d+)(?: \d+)?$/.exec(text);
-        if (header) {
-          sha = header[1]; line = Number(header[2]);
-          if (!commits.has(sha)) commits.set(sha, { author: "", date: "", summary: "" });
-        } else if (commits.has(sha)) {
-          const commit = commits.get(sha)!;
-          if (text.startsWith("author ")) commit.author = text.slice(7);
-          else if (text.startsWith("author-time ")) commit.date = new Date(Number(text.slice(12)) * 1000).toISOString();
-          else if (text.startsWith("summary ")) commit.summary = text.slice(8);
-          else if (text.startsWith("\t")) rows.push({ line, sha, ...commit });
-        }
-      }
+      const { commits, rows: blamed } = parseBlamePorcelain(output);
+      const rows = blamed.map(({ line, sha }) => {
+        const c = commits.get(sha)!;
+        return { line, sha, author: c.author, date: c.time ? new Date(c.time * 1000).toISOString() : "", summary: c.summary };
+      });
       return { rows };
     });
     add("create_draft", "Create one local draft at a diff anchor; inReplyTo anchors a reply to a GitHub thread. A reply stays a local draft until the reader sends it. No publish operation exists.", z.object({

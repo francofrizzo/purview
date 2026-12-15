@@ -199,6 +199,7 @@ import { ensurePrCheckout, localDiffSource, pruneCheckouts } from "./pr-checkout
 import { removePr, removeRepo, repoRemovalSummary } from "./repo-removal.js";
 import { scheduleReviewRequestRefresh, type RefreshDeps } from "./review-request-refresh.js";
 import { fileLinesAtHead } from "./file-content.js";
+import { blameFile } from "./blame.js";
 import { agentSkillRoutes } from "./agent-skill.js";
 import { sinceLastReview } from "./since-review.js";
 
@@ -1368,6 +1369,25 @@ export function createApp(opts: AppOptions = {}): Hono {
       return c.json(await fileLinesAtHead(key, filePath, root));
     } catch (err) {
       throw new HttpError(502, "file_unavailable", `Could not read ${filePath}: ${(err as Error).message}`);
+    }
+  });
+
+  /**
+   * Who last changed each line of a file, from a local clone only (never
+   * GitHub): `side=new` at the head, `side=old` at the merge base. No clone
+   * holding the commit is a soft `{ available: false }`, not an error.
+   */
+  app.get("/api/prs/:key/blame", async (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const filePath = c.req.query("path");
+    if (!filePath) throw new HttpError(400, "missing_path", "Query must include ?path=");
+    const side = c.req.query("side") ?? "new";
+    if (side !== "new" && side !== "old") throw new HttpError(400, "bad_side", "side must be new or old");
+    try {
+      return c.json(await blameFile(key, filePath, side, root));
+    } catch (err) {
+      throw new HttpError(502, "blame_failed", `Could not blame ${filePath}: ${(err as Error).message}`);
     }
   });
 
