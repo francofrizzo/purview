@@ -1,4 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import type { AddressInfo } from "node:net";
+import { promisify } from "node:util";
+import { serve, type ServerType } from "@hono/node-server";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -47,18 +50,42 @@ function req(method: string, url: string, body?: unknown, headers: Record<string
   });
 }
 
-/** What the CLI prints today against the same state dir. */
-function cli(...args: string[]): string {
-  try {
-    return execFileSync(process.execPath, [cliPath, ...args], {
-      env: { ...process.env, PURVIEW_STATE_DIR: root, PURVIEW_CLI_SELF: "reviewer-state" },
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+/*
+ * What `reviewer-state` prints, run for real against this state dir through
+ * a live server (it is a shim onto the purview commands, which ask these
+ * routes): its stdout must be the route's text, byte for byte.
+ */
+const execFileAsync = promisify(execFile);
+let server: ServerType | undefined;
+afterEach(async () => {
+  await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+  server = undefined;
+});
+
+async function cli(...args: string[]): Promise<string> {
+  if (!server) {
+    let live: ReturnType<typeof createApp> | undefined;
+    let port = 0;
+    await new Promise<void>((resolve) => {
+      server = serve({ fetch: (r) => live!.fetch(r), port: 0, hostname: "127.0.0.1" }, (info: AddressInfo) => {
+        port = info.port;
+        live = createApp({ stateDir: root, webDist: path.join(root, "none"), autoAnalyze: false, port });
+        resolve();
+      });
     });
+    serverPort = port;
+  }
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [cliPath, ...args], {
+      env: { ...process.env, PURVIEW_STATE_DIR: root, PURVIEW_CLI_SELF: "reviewer-state", PURVIEW_PORT: String(serverPort), PURVIEW_SERVER_URL: "", PURVIEW_ACTOR: "" },
+      encoding: "utf8",
+    });
+    return stdout;
   } catch (err) {
     return (err as { stdout: string }).stdout;
   }
 }
+let serverPort = 0;
 
 /** Add revision 2 (REV2_PATCH) so there is a migration to read. */
 function addRevision2() {
@@ -215,12 +242,12 @@ describe("reads print what the CLI prints", () => {
   };
 
   it("report", async () => {
-    expect(await (await text(`${pr}/report?format=text`)).text()).toBe(cli("report", keyToString(key)));
-    expect(await (await req("GET", `${pr}/report`)).json()).toEqual(JSON.parse(cli("report", keyToString(key), "--json")));
+    expect(await (await text(`${pr}/report?format=text`)).text()).toBe(await cli("report", keyToString(key)));
+    expect(await (await req("GET", `${pr}/report`)).json()).toEqual(JSON.parse(await cli("report", keyToString(key), "--json")));
   });
 
   it("triage", async () => {
-    expect(await (await text(`${pr}/triage?format=text&cli=reviewer-state`)).text()).toBe(cli("triage", keyToString(key)));
+    expect(await (await text(`${pr}/triage?format=text&cli=reviewer-state`)).text()).toBe(await cli("triage", keyToString(key)));
     const json = await (await req("GET", `${pr}/triage`)).json();
     expect(json.revision).toBe(1);
     expect(json.files[0].hunks[0]).toMatchObject({ id: hunkIds[0], added: expect.any(Number) });
@@ -229,10 +256,10 @@ describe("reads print what the CLI prints", () => {
 
   it("hunks (show), with unknown selectors reported apart", async () => {
     const res = await text(`${pr}/hunks?format=text&select=unit:unit-1,nope99`);
-    expect(await res.text()).toBe(cli("show", keyToString(key), "unit:unit-1", "nope99"));
+    expect(await res.text()).toBe(await cli("show", keyToString(key), "unit:unit-1", "nope99"));
     expect(res.headers.get(UNKNOWN_HEADER)).toBe("nope99");
-    expect(await (await text(`${pr}/hunks?format=text&all=1`)).text()).toBe(cli("show", keyToString(key), "--all"));
-    expect(await (await text(`${pr}/hunks?format=text&needs=1`)).text()).toBe(cli("show", keyToString(key), "--needs"));
+    expect(await (await text(`${pr}/hunks?format=text&all=1`)).text()).toBe(await cli("show", keyToString(key), "--all"));
+    expect(await (await text(`${pr}/hunks?format=text&needs=1`)).text()).toBe(await cli("show", keyToString(key), "--needs"));
 
     const json = await (await req("GET", `${pr}/hunks?select=src/foo.ts`)).json();
     expect(json).toMatchObject({ revision: 1, unknown: [], hunks: hunkIds.map((id) => ({ id, path: "src/foo.ts" })) });
@@ -240,9 +267,9 @@ describe("reads print what the CLI prints", () => {
   });
 
   it("units", async () => {
-    expect(await (await text(`${pr}/units?format=text`)).text()).toBe(cli("units", keyToString(key)));
+    expect(await (await text(`${pr}/units?format=text`)).text()).toBe(await cli("units", keyToString(key)));
     const res = await text(`${pr}/units?format=text&ids=unit-1,ghost`);
-    expect(await res.text()).toBe(cli("units", keyToString(key), "unit-1", "ghost"));
+    expect(await res.text()).toBe(await cli("units", keyToString(key), "unit-1", "ghost"));
     expect(res.headers.get(UNKNOWN_HEADER)).toBe("ghost");
     const json = await (await req("GET", `${pr}/units?ids=unit-1`)).json();
     expect(json.units.map((u: { id: string }) => u.id)).toEqual(["unit-1"]);
@@ -251,19 +278,19 @@ describe("reads print what the CLI prints", () => {
   it("changes", async () => {
     addRevision2();
     expect(await (await text(`${pr}/revisions/2/changes?format=text&cli=reviewer-state`)).text()).toBe(
-      cli("changes", keyToString(key), "--rev", "2"),
+      await cli("changes", keyToString(key), "--rev", "2"),
     );
     const json = await (await req("GET", `${pr}/revisions/2/changes`)).json();
     expect(json).toMatchObject({ revision: 2, units: expect.any(Array) });
   });
 
   it("description", async () => {
-    expect(await (await text(`${pr}/description?format=text`)).text()).toBe(cli("description", keyToString(key)));
+    expect(await (await text(`${pr}/description?format=text`)).text()).toBe(await cli("description", keyToString(key)));
     expect(await (await req("GET", `${pr}/description`)).json()).toEqual({ title: "Add widgets", author: null, body: null });
   });
 
   it("ci", async () => {
-    expect(await (await req("GET", `${pr}/ci`)).json()).toEqual(JSON.parse(cli("ci", keyToString(key))));
+    expect(await (await req("GET", `${pr}/ci`)).json()).toEqual(JSON.parse(await cli("ci", keyToString(key))));
   });
 
   it("history and the base file need the managed checkout", async () => {

@@ -47,7 +47,7 @@ async function run(
   let stderr = "";
   const written: Record<string, string> = {};
   const deps: CliDeps = {
-    env: { PURVIEW_PORT: "4990", ...opts.env },
+    env: { PURVIEW_PORT: "4990", PURVIEW_CLI_SELF: "/bin/pv", ...opts.env },
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
       const call: Call = {
@@ -193,13 +193,13 @@ const REQUESTS: [string[], string, string, Record<string, string>, unknown][] = 
   [["pr", "description", K], "GET", `/api/prs/${EK}/description`, { format: "text" }, undefined],
   [["pr", "reviewers", K], "GET", `/api/prs/${EK}/reviewers/candidates`, {}, undefined],
   [["pr", "open", K], "POST", `/api/prs/${EK}/open-in-editor`, {}, {}],
-  [["code", "triage", K, "--rev", "2"], "GET", `/api/prs/${EK}/triage`, { rev: "2", format: "text" }, undefined],
+  [["code", "triage", K, "--rev", "2"], "GET", `/api/prs/${EK}/triage`, { rev: "2", cli: "/bin/pv code", format: "text" }, undefined],
   [["code", "show", K, "abc123", "src/*.ts", "--inline"], "GET", `/api/prs/${EK}/hunks`, { select: "abc123,src/*.ts", inline: "1", format: "text" }, undefined],
   [["code", "show", K, "--all", "--rev", "1"], "GET", `/api/prs/${EK}/hunks`, { all: "1", rev: "1", format: "text" }, undefined],
   [["code", "show", K, "unit:u1", "--needs"], "GET", `/api/prs/${EK}/hunks`, { select: "unit:u1", needs: "1", format: "text" }, undefined],
-  [["code", "changes", K, "--rev", "4", "--inline"], "GET", `/api/prs/${EK}/revisions/4/changes`, { inline: "1", format: "text" }, undefined],
+  [["code", "changes", K, "--rev", "4", "--inline"], "GET", `/api/prs/${EK}/revisions/4/changes`, { inline: "1", cli: "/bin/pv code", format: "text" }, undefined],
   [["code", "file", K, "./src/a.ts"], "GET", `/api/prs/${EK}/file`, { path: "src/a.ts" }, undefined],
-  [["code", "file", K, "src/a.ts", "--base", "--rev", "2"], "GET", `/api/prs/${EK}/file`, { path: "src/a.ts", side: "base", rev: "2" }, undefined],
+  [["code", "file", K, "src/a.ts", "--base", "--rev", "2"], "GET", `/api/prs/${EK}/file`, { path: "src/a.ts", side: "base", rev: "2", format: "text" }, undefined],
   [["code", "history", K, "src/a.ts", "--lines", "40-60"], "GET", `/api/prs/${EK}/history`, { path: "src/a.ts", lines: "40-60", format: "text" }, undefined],
   [["code", "history", K, "src/a.ts", "--limit", "5"], "GET", `/api/prs/${EK}/history`, { path: "src/a.ts", limit: "5", format: "text" }, undefined],
   [["code", "blame", K, "src/a.ts", "--old"], "GET", `/api/prs/${EK}/blame`, { path: "src/a.ts", side: "old" }, undefined],
@@ -226,8 +226,9 @@ const REQUESTS: [string[], string, string, Record<string, string>, unknown][] = 
   [["review", "show", K], "GET", `/api/prs/${EK}/review`, {}, undefined],
   [["review", "body", K, "--text", "LGTM"], "POST", `/api/prs/${EK}/review`, {}, { body: "LGTM" }],
   [["review", "discard", K], "DELETE", `/api/prs/${EK}/review/pending`, {}, undefined],
-  [["thread", "list", K, "--unresolved"], "GET", `/api/prs/${EK}/threads`, { only: "unresolved", format: "text" }, undefined],
-  [["thread", "list", K, "--mine", "--json"], "GET", `/api/prs/${EK}/threads`, { only: "mine" }, undefined],
+  [["thread", "list", K, "--unresolved"], "GET", `/api/prs/${EK}/threads`, { cached: "1", only: "unresolved" }, undefined],
+  [["thread", "list", K], "GET", `/api/prs/${EK}/threads`, { cached: "1" }, undefined],
+  [["thread", "list", K, "--fetch"], "GET", `/api/prs/${EK}/threads`, {}, undefined],
   [["thread", "resolve", K, "T1"], "POST", `/api/prs/${EK}/threads/T1/resolve`, {}, undefined],
   [["thread", "unresolve", K, "T1"], "POST", `/api/prs/${EK}/threads/T1/unresolve`, {}, undefined],
   [["thread", "react", K, "123", "+1"], "POST", `/api/prs/${EK}/comments/123/reactions`, {}, { content: "THUMBS_UP", on: true }],
@@ -337,13 +338,24 @@ describe("what commands print", () => {
     expect(JSON.parse((await run(["pr", "list", "--json"], () => ({ prs }))).stdout)).toHaveLength(1);
   });
 
-  it("text reads print the server's text as is, and its error header on stderr with exit 1", async () => {
-    const r = await run(["code", "show", K, "abc123", "nope"], () =>
-      text("@@ hunk\n-- 1 hunks, 1 files\n", { "X-Purview-Error": "unknown selector(s): nope" }),
+  it("text reads print the server's text as is, and what it did not know on stderr with exit 1", async () => {
+    const r = await run(["code", "show", K, "abc123", "no pe", "a,b"], () =>
+      text("@@ hunk\n-- 1 hunks, 1 files\n", { "x-purview-unknown": ["no pe", "a,b"].map(encodeURIComponent).join(",") }),
     );
     expect(r.stdout).toBe("@@ hunk\n-- 1 hunks, 1 files\n");
-    expect(r.stderr).toBe("error: unknown selector(s): nope\n");
+    expect(r.stderr).toBe("error: unknown selector(s): no pe, a,b\n");
     expect(r.code).toBe(1);
+    const units = await run(["unit", "list", K, "u9"], () => text("", { "x-purview-unknown": "u9" }));
+    expect(units.stderr).toBe("error: unknown unit(s): u9\n");
+    expect(units.code).toBe(1);
+  });
+
+  it("text that names the CLI gets the invocation: purview's `code`, reviewer-state's own", async () => {
+    const purview = await run(["code", "triage", K], () => text("bodies: /bin/pv code show …\n"));
+    expect(purview.calls[0].query.cli).toBe("/bin/pv code");
+    const legacy = await run(["triage", K], () => text("bodies: /bin/pv show …\n"), { legacy: true });
+    expect(legacy.calls[0].query.cli).toBe("/bin/pv");
+    expect(legacy.stdout).toBe("bodies: /bin/pv show …\n");
   });
 
   it("code changes without --rev asks for the current revision first", async () => {
@@ -354,7 +366,10 @@ describe("what commands print", () => {
 
   it("code file prints the lines, and says when the file is not there", async () => {
     expect((await run(["code", "file", K, "a.ts"], answer)).stdout).toBe("a\nb\n");
-    const gone = await run(["code", "file", K, "a.ts", "--base"], () => ({ lines: null }));
+    expect((await run(["code", "file", K, "a.ts", "--base"], () => text("old\nno newline"))).stdout).toBe("old\nno newline");
+    const gone = await run(["code", "file", K, "a.ts", "--base"], () =>
+      json({ error: "not_at_base", detail: "a.ts: not present at base (added by this PR)" }, 404),
+    );
     expect(gone.code).toBe(1);
     expect(gone.stderr).toBe("a.ts: not present at base (added by this PR)\n");
   });
@@ -428,44 +443,43 @@ describe("what commands print", () => {
     );
   });
 
-  it("view batches hunks, marks units one by one, and prints the total", async () => {
-    const state = { units: [{ id: "u1", hunks: ["h1", "h2"] }], hunks: { h1: { viewed: true }, h2: { viewed: true }, h3: { viewed: false } } };
-    const r = await run(["view", K, "unit:u1", "h3", "h4"], () => ({ state }));
-    expect(r.calls.map((c) => [c.path, c.body])).toEqual([
-      [`/api/prs/${EK}/units/u1/viewed`, { viewed: true }],
-      [`/api/prs/${EK}/hunks/viewed`, { hunkIds: ["h3", "h4"], viewed: true }],
+  it("view sends hunks and units in one batch and prints the server's lines", async () => {
+    const r = await run(["view", K, "unit:u1", "h3", "--unview"], () => text("Unit u1: 2 hunks marked unviewed.\nHunk h3 marked unviewed.\n0/3 hunks viewed.\n"));
+    expect(r.calls.map((c) => [c.method, c.path, c.query, c.body])).toEqual([
+      ["POST", `/api/prs/${EK}/hunks/viewed`, { format: "text" }, { hunkIds: ["unit:u1", "h3"], viewed: false }],
     ]);
-    expect(r.stdout).toBe("Unit u1: 2 hunks marked viewed.\nHunk h3 marked viewed.\nHunk h4 marked viewed.\n2/3 hunks viewed.\n");
+    expect(r.stdout).toBe("Unit u1: 2 hunks marked unviewed.\nHunk h3 marked unviewed.\n0/3 hunks viewed.\n");
   });
 
-  it("unit set sends one patch (with its note) or a batch", async () => {
+  it("unit set sends one unit as a batch of one (with its note), or the batch", async () => {
     const files = {
-      "one.json": JSON.stringify({ id: "u1", title: "T", note: "moved" }),
+      "one.json": JSON.stringify({ title: "T", note: "moved" }),
       "batch.json": JSON.stringify({ units: [{ id: "u1", addHunks: ["abc"] }, { id: "u2", removeHunkIds: ["abc"], note: "n" }] }),
     };
-    const state = { units: [{ id: "u1", attention: "high", kind: "feature", title: "T", hunks: ["a"] }] };
-    const one = await run(["unit", "set", K, "--file", "one.json"], () => ({ state }), { files });
-    expect(one.calls[0]).toMatchObject({ method: "POST", path: `/api/prs/${EK}/units/u1`, body: { title: "T", note: "moved" } });
-    expect(one.stdout).toBe("Unit u1 saved: [high/feature] T (1 hunks)\n");
-    const batch = await run(["unit", "set", K, "--file", "batch.json", "--note", "why"], () => text("Unit u1 saved\n"), { files });
-    expect(batch.calls[0]).toMatchObject({
+    const one = await run(["unit", "set", K, "--file", "one.json", "--id", "u1"], () => text("Unit u1 saved: [high/feature] T (1 hunks)\n"), { files });
+    expect(one.calls[0]).toMatchObject({
       method: "POST",
       path: `/api/prs/${EK}/units`,
       query: { format: "text" },
-      body: { units: [{ id: "u1", addHunks: ["abc"] }, { id: "u2", removeHunkIds: ["abc"], note: "n" }], note: "why" },
+      body: { units: [{ id: "u1", title: "T", note: "moved" }] },
     });
+    expect(one.stdout).toBe("Unit u1 saved: [high/feature] T (1 hunks)\n");
+    const batch = await run(["unit", "set", K, "--file", "batch.json", "--note", "why"], () => text("Unit u1 saved\n"), { files });
+    expect(batch.calls[0].body).toEqual({ units: [{ id: "u1", addHunks: ["abc"] }, { id: "u2", removeHunkIds: ["abc"], note: "n" }], note: "why" });
     expect(batch.stdout).toBe("Unit u1 saved\n");
+    expect((await run(["unit", "set", K, "--file", "one.json"], () => ({}), { files })).stderr).toContain("Unit id missing");
   });
 
-  it("analysis write and shape send the file's JSON", async () => {
+  it("analysis write, shape and import send the file's JSON", async () => {
     const files = { "a.json": JSON.stringify({ summary: "S", units: [] }), "s.json": JSON.stringify({ summary: "S2" }) };
-    const w = await run(["analysis", "write", K, "--file", "a.json"], () => ({ report: {} }), { files });
-    expect(w.calls[0]).toMatchObject({ method: "POST", path: `/api/prs/${EK}/analysis/import`, body: { summary: "S", units: [] } });
-    const s = await run(["analysis", "shape", K, "--file", "s.json"], () => ({
-      state: { currentRevision: 2, concepts: [{}], fileNotes: { a: "x" } },
-    }), { files });
-    expect(s.calls[0]).toMatchObject({ method: "PATCH", path: `/api/prs/${EK}/shape`, body: { summary: "S2" } });
-    expect(s.stdout).toBe("Shape for revision 2: 1 file notes, 1 concepts, no behavior changes\n");
+    const w = await run(["analysis", "write", K, "--file", "a.json"], () => text("Analysis set for revision 2: 0 units covering 0 hunks\n"), { files });
+    expect(w.calls[0]).toMatchObject({ method: "POST", path: `/api/prs/${EK}/analysis/import`, query: { format: "text" }, body: { summary: "S", units: [] } });
+    expect(w.stdout).toBe("Analysis set for revision 2: 0 units covering 0 hunks\n");
+    const busy = await run(["analysis", "write", K, "--file", "a.json"], () => json({ error: "analysis_in_progress", detail: "An analysis is currently running" }, 409), { files });
+    expect(busy.stderr).toBe("error: An analysis is currently running (HTTP 409)\n");
+    const s = await run(["analysis", "shape", K, "--file", "s.json"], () => text("Shape for revision 2: no file notes\n"), { files });
+    expect(s.calls[0]).toMatchObject({ method: "PATCH", path: `/api/prs/${EK}/shape`, query: { format: "text" }, body: { summary: "S2" } });
+    expect(s.stdout).toBe("Shape for revision 2: no file notes\n");
     const imp = await run(["analysis", "import", K, "a.json"], () => ({ report: {} }), { files });
     expect(imp.calls[0]).toMatchObject({ method: "POST", path: `/api/prs/${EK}/analysis/import`, body: { summary: "S", units: [] } });
   });
@@ -636,8 +650,8 @@ describe("reviewer-state shim", () => {
   });
 
   it("keeps the old outputs: base-file, discard-revision, tag, threads, ci", async () => {
-    const base = await run(["base-file", K, "a.ts"], () => ({ lines: ["x"] }), { legacy: true });
-    expect(base.calls[0].query).toEqual({ path: "a.ts", side: "base" });
+    const base = await run(["base-file", K, "a.ts"], () => text("x\n"), { legacy: true });
+    expect(base.calls[0].query).toEqual({ path: "a.ts", side: "base", format: "text" });
     expect(base.stdout).toBe("x\n");
     const discard = await run(["discard-revision", K, "3"], () => ({ discarded: 3, revision: 2 }), { legacy: true });
     expect(discard.stdout).toBe(
@@ -645,16 +659,19 @@ describe("reviewer-state shim", () => {
     );
     const tag = await run(["tag", K, "x"], () => ({ updated: [K] }), { legacy: true });
     expect(tag.stdout).toBe(`{"updated":["${K}"]}\n`);
-    const threads = await run(["threads", K, "--unresolved"], () => text('{\n  "threads": []\n}\n'), { legacy: true });
-    expect(threads.calls[0].query).toEqual({ only: "unresolved", format: "text" });
+    const threads = await run(["threads", K, "--unresolved"], () => ({ threads: [] }), { legacy: true });
+    expect(threads.calls[0].query).toEqual({ cached: "1", only: "unresolved" });
     expect(threads.stdout).toBe('{\n  "threads": []\n}\n');
     const ci = await run(["ci", K], () => ({ state: null, checks: [], error: "no_ci_cache" }), { legacy: true });
     expect(ci.stdout).toBe('{\n  "state": null,\n  "checks": [],\n  "error": "no_ci_cache"\n}\n');
   });
 
-  it("init and refresh never start an analysis", async () => {
-    const init = await run(["init", "https://github.com/acme/widgets/pull/7"], answer, { legacy: true });
+  it("init and refresh never start an analysis, and print the server's text", async () => {
+    const init = await run(["init", "https://github.com/acme/widgets/pull/7"], () => ({
+      key: K, created: true, revision: 1, state: {}, analysisJob: null, text: "Initialized x\nState dir: /s\n",
+    }), { legacy: true });
     expect(init.calls[0].query).toEqual({ analyze: "false" });
+    expect(init.stdout).toBe("Initialized x\nState dir: /s\n");
     const refresh = await run(["refresh", K], answer, { legacy: true });
     expect(refresh.calls[0].query).toEqual({ analyze: "false" });
   });
