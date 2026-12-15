@@ -434,7 +434,7 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
   });
 
   async function analyze() {
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
   }
 

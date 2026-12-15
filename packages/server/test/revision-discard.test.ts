@@ -113,14 +113,14 @@ describe("POST /api/prs/:key/revisions/:n/discard", () => {
     claude.restore();
     claude = fakeClaude({ hang: true, lines: scriptedRun() });
     claude.install();
-    expect((await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" })).status).toBe(200);
+    expect((await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" })).status).toBe(200);
 
     const res = await discard(2);
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("analysis_in_progress");
     expect(loadState(key, root).currentRevision).toBe(2);
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     await analysisIdle();
   });
 });

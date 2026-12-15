@@ -5,7 +5,7 @@ import { log, shortKey } from "./log.js";
 import fs from "node:fs";
 import path from "node:path";
 import { Hono } from "hono";
-import type { Context } from "hono";
+import type { Context, Handler } from "hono";
 import { z } from "zod";
 import {
   analysisCoverage,
@@ -45,9 +45,7 @@ import {
   repoKeyOf,
   repoKeyToString,
   setHunkViewed,
-  setHunksViewed,
   setUnit,
-  setUnitViewed,
   stateRoot,
   syncPrAsync,
   unitProgress,
@@ -68,6 +66,25 @@ import {
   type RepoKey,
   type State,
   githubOfflineSince,
+  baseFileOutput,
+  cachedCi,
+  changedUnitsSummary,
+  changesOutput,
+  descriptionOutput,
+  discardText,
+  historyOutput,
+  initText,
+  markViewedOutput,
+  prCheckoutPath,
+  refreshText,
+  reportText,
+  setAnalysisOutput,
+  setRevisionSummaryOutput,
+  setShapeOutput,
+  setUnitsOutput,
+  showOutput,
+  triageOutput,
+  unitsOutput,
 } from "@reviewer/core";
 import {
   addComment,
@@ -196,9 +213,10 @@ import {
 import { getWatchStatus } from "./review-watch.js";
 import { reanchorComments } from "./comment-anchors.js";
 import { ensurePrCheckout, localDiffSource, pruneCheckouts } from "./pr-checkout.js";
-import { removePr, removeRepo, repoRemovalSummary } from "./repo-removal.js";
+import { prRemovalSummary, removePr, removeRepo, repoRemovalSummary } from "./repo-removal.js";
+import { cliCommand } from "./skill-paths.js";
 import { scheduleReviewRequestRefresh, type RefreshDeps } from "./review-request-refresh.js";
-import { fileLinesAtHead } from "./file-content.js";
+import { fileLinesAtHead, toLines } from "./file-content.js";
 import { blameFile } from "./blame.js";
 import { agentSkillRoutes } from "./agent-skill.js";
 import { skillInstallRoutes } from "./skill-install.js";
@@ -291,6 +309,71 @@ function assertChatMayTouch(actor: CommentActor, target: Comment, verb: string):
           ? " (in the reader's pending GitHub review)."
           : " (public on GitHub)."),
     );
+  }
+}
+
+/** Context key for the query an alias path implies (see `route` in createApp). */
+const ALIAS_QUERY = "purviewAliasQuery";
+
+/** A query parameter, or the value an alias path implies for it. */
+function aliasQuery(c: Context, name: string): string | undefined {
+  const implied = (c.get(ALIAS_QUERY as never) as Record<string, string> | undefined)?.[name];
+  return c.req.query(name) ?? implied;
+}
+
+/** A path parameter the route always has. */
+function param(c: { req: { param(name: string): string | undefined } }, name: string): string {
+  const value = c.req.param(name);
+  if (value === undefined) throw new HttpError(400, "missing_param", `${name} is required`);
+  return value;
+}
+
+/**
+ * Set on a `format=text` answer when some of the ids or selectors asked for
+ * name nothing: each one URI-encoded, comma-separated. What `reviewer-state`
+ * prints on stderr (exiting 1) after the text that did match.
+ */
+export const UNKNOWN_HEADER = "x-purview-unknown";
+
+/** `?format=json|text`, json by default. */
+function formatOf(c: Context): "json" | "text" {
+  const format = c.req.query("format") ?? "json";
+  if (format !== "json" && format !== "text") {
+    throw new HttpError(400, "invalid_format", '`format` is "json" or "text"');
+  }
+  return format;
+}
+
+/** A `format=text` answer: exactly what `reviewer-state` prints. */
+function textBody(c: Context, text: string | Uint8Array, unknown: string[] = []): Response {
+  return c.body(text as string, 200, {
+    "Content-Type": "text/plain; charset=utf-8",
+    ...(unknown.length > 0 ? { [UNKNOWN_HEADER]: unknown.map(encodeURIComponent).join(",") } : {}),
+  });
+}
+
+/** A boolean query flag: present and not `0`/`false`. */
+function flag(c: Context, name: string): boolean {
+  const value = c.req.query(name);
+  return value !== undefined && value !== "0" && value !== "false";
+}
+
+/** A list query parameter: comma-separated, and/or repeated. */
+function listQuery(c: Context, name: string): string[] {
+  return (c.req.queries(name) ?? []).flatMap((v) => v.split(",")).map((v) => v.trim()).filter((v) => v !== "");
+}
+
+/**
+ * A write that validates its payload in core: a plain core error there is a
+ * payload the caller has to fix (400), not a server fault.
+ */
+function validated<T>(write: () => T): T {
+  try {
+    return write();
+  } catch (err) {
+    const e = classifyError(err);
+    if (e.status !== 500) throw e;
+    throw new HttpError(400, "validation_error", err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -472,12 +555,20 @@ export function createApp(opts: AppOptions = {}): Hono {
   /**
    * Requests from the reviewer-state CLI (they carry the actor header) come
    * from this machine, always; one arriving from the LAN is refused. A chat-
-   * originated request is further confined to the comment routes and to
-   * marking hunks viewed (the reader asks it to tick moved code) — the chat
-   * has no business reaching anything else through this API, whatever its
-   * Bash allowlist says.
+   * originated request is further confined to the comment routes (not the
+   * PR's audience switch, which is the reader's), to marking hunks and units
+   * viewed (the reader asks it to tick moved code), and to the analysis
+   * writes `reviewer-state` has always let it make from a coding hand-off —
+   * set-analysis (`analysis/import` with a raw payload; the envelope import
+   * stays the reader's, see that route), set-shape (`shape`), set-units
+   * (`units`) and set-revision-summary (`revisions/:n/summary`). Starting,
+   * cancelling or sharing an analysis, refreshing, syncing, adding or
+   * removing a PR stay the reader's: they spend money or reach GitHub. The
+   * chat has no business reaching anything else through this API, whatever
+   * its Bash allowlist says.
    */
-  const chatMayWrite = /^\/api\/prs\/.+\/(comments(\/|$)|hunks\/(viewed$|[^/]+\/viewed$))/;
+  const chatMayWrite =
+    /^\/api\/prs\/[^/]+\/(comments(\/(?!audience$)|$)|hunks\/(viewed$|[^/]+\/viewed$)|units(\/[^/]+\/viewed)?$|shape$|revisions\/\d+\/summary$|analysis\/import$)/;
   const cliLoopbackOnly = loopbackOnly({ port });
   app.use("/api/*", (c, next) =>
     c.req.header(ACTOR_HEADER) === undefined ? next() : cliLoopbackOnly(c, next),
@@ -486,7 +577,7 @@ export function createApp(opts: AppOptions = {}): Hono {
     const mutating = !["GET", "HEAD", "OPTIONS"].includes(c.req.method.toUpperCase());
     if (isAgentActor(actorOf(c)) && mutating && !chatMayWrite.test(c.req.path)) {
       return c.json(
-        { error: "forbidden_actor", detail: "The review chat may only change draft comments and viewed marks." },
+        { error: "forbidden_actor", detail: "The review chat may only change draft comments, viewed marks and the analysis." },
         403,
       );
     }
@@ -501,6 +592,32 @@ export function createApp(opts: AppOptions = {}): Hono {
   // Ahead of the read-only files: their catch-all would answer /targets.
   app.route("/api/skill", skillInstallRoutes({ port, home: opts.skillHome, source: opts.skillSource }));
   app.route("/api/skill", agentSkillRoutes(port, opts.skillSource));
+
+  /**
+   * One handler under its current path and, for a renamed route, under every
+   * old path it had. The old paths keep working indefinitely — scripts and
+   * skills written against them are out there — and say so on every answer:
+   * `Deprecation: true` and a `Link` to the current path. An alias may imply
+   * query parameters (`/agent/comments` is `/comments?view=agent`); the
+   * handler reads them through `aliasQuery`, a request's own query winning.
+   */
+  type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  type Alias = { method: Method; path: string; query?: Record<string, string> };
+  function route(method: Method, routePath: string, handler: Handler, aliases: Alias[] = []): void {
+    app.on(method, routePath, handler);
+    for (const alias of aliases) {
+      app.on(alias.method, alias.path, async (c, next) => {
+        if (alias.query) (c.set as (k: string, v: unknown) => void)(ALIAS_QUERY, alias.query);
+        await next();
+        const successor = routePath.replace(/:([A-Za-z]+)/g, (_, name: string) =>
+          encodeURIComponent(c.req.param(name) ?? ""),
+        );
+        const query = alias.query ? `?${new URLSearchParams(alias.query).toString()}` : "";
+        c.res.headers.set("Deprecation", "true");
+        c.res.headers.set("Link", `<${successor}${query}>; rel="successor-version"`);
+      }, handler);
+    }
+  }
 
   /* -------------------------------------------------------------- PR list */
 
@@ -613,6 +730,8 @@ export function createApp(opts: AppOptions = {}): Hono {
     return c.json({
       key: keyToString(result.key),
       created: result.created,
+      // What `reviewer-state init` prints.
+      text: initText(result, root),
       unarchived,
       revision: result.revision,
       state: sharedAnalysis ? loadState(key, root) : result.state,
@@ -678,6 +797,8 @@ export function createApp(opts: AppOptions = {}): Hono {
       state: result.state,
       analysisJob: job,
       analysisSkipped,
+      // What `reviewer-state refresh` prints.
+      text: refreshText(result),
     });
   });
 
@@ -713,6 +834,8 @@ export function createApp(opts: AppOptions = {}): Hono {
       discarded: result.discarded,
       revision: result.revision,
       state: result.state,
+      // What `reviewer-state discard-revision` prints.
+      text: discardText(result),
     });
   });
 
@@ -796,36 +919,36 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   /* ------------------------------------------------- Claude: analysis job */
 
-  app.get("/api/prs/:key/analysis-job", (c) => {
+  route("GET", "/api/prs/:key/analysis", (c) => {
     const key = keyParam(c);
     readMeta(key, root); // 404s for an unknown PR instead of reporting "no job"
     return c.json({ job: readJob(key, root) });
-  });
+  }, [{ method: "GET", path: "/api/prs/:key/analysis-job" }]);
 
   // An explicit request, so it runs on an archived PR too: only the
   // *automatic* triggers (analyzeRequested) stay away from archived PRs.
-  app.post("/api/prs/:key/analyze", async (c) => {
+  route("POST", "/api/prs/:key/analysis", async (c) => {
     const key = keyParam(c);
     readMeta(key, root);
     // `{fresh: true}` starts over (first-analysis flow); the body is optional.
     const body: { fresh?: unknown } = await c.req.json<{ fresh?: unknown }>().catch(() => ({}));
     const fresh = body.fresh === true;
     return c.json({ job: startAnalysis(key, root, { timeoutMs: opts.analysisTimeoutMs, fresh }) });
-  });
+  }, [{ method: "POST", path: "/api/prs/:key/analyze" }]);
 
   /** The reader dismissed the "archived, so not analyzed" banner. */
-  app.delete("/api/prs/:key/analysis-pending", (c) => {
+  route("DELETE", "/api/prs/:key/analysis/pending", (c) => {
     const key = keyParam(c);
     const meta = readMeta(key, root);
     if (meta.analysisPending) updateMeta(key, { analysisPending: undefined }, root);
     return c.json({ ok: true });
-  });
+  }, [{ method: "DELETE", path: "/api/prs/:key/analysis-pending" }]);
 
-  app.delete("/api/prs/:key/analyze", (c) => {
+  route("DELETE", "/api/prs/:key/analysis", (c) => {
     const key = keyParam(c);
     readMeta(key, root);
     return c.json({ job: cancelAnalysis(key, root) });
-  });
+  }, [{ method: "DELETE", path: "/api/prs/:key/analyze" }]);
 
   /* --------------------------------------------------- Purview-to-Purview */
 
@@ -845,14 +968,24 @@ export function createApp(opts: AppOptions = {}): Hono {
   });
 
   /**
-   * Import an envelope exported from another reader's copy of the same PR.
-   * Re-anchors by hunk id onto the importer's current revision and replaces
-   * the current analysis. 409s while an analysis run is in flight for this
-   * PR — importing mid-run would race the run's own `set-analysis` call.
+   * Replace the current analysis, from one of two payloads:
+   *
+   *   - an envelope exported from another reader's copy of the same PR
+   *     (`{format, pr, …}`): re-anchored by hunk id onto the importer's
+   *     current revision. The reader's alone (the chat gets 403).
+   *   - a raw analysis (`{summary, units, …}`), `reviewer-state
+   *     set-analysis`: core validates it whole (coverage, hunk ownership,
+   *     findings; over-long findings are cut with a warning) against the
+   *     current revision. Answers `{state, warnings, text}`, `text` being what
+   *     the CLI prints (`?format=text` answers just that).
+   *
+   * 409s while an analysis run is in flight for this PR: importing mid-run
+   * would race the run's own writes.
    */
   app.post("/api/prs/:key/analysis/import", async (c) => {
     const key = keyParam(c);
     readMeta(key, root);
+    const format = formatOf(c);
     if (isBusy(key)) {
       throw new HttpError(
         409,
@@ -861,6 +994,14 @@ export function createApp(opts: AppOptions = {}): Hono {
       );
     }
     const body = await readJsonBody(c);
+    const envelope = !!body && typeof body === "object" && ("format" in body || "pr" in body);
+    if (!envelope) {
+      const out = validated(() => setAnalysisOutput(key, body, { checkout: managedCheckout(key) }, root));
+      return format === "text" ? textBody(c, out.text) : c.json({ state: out.state, warnings: out.warnings, text: out.text });
+    }
+    if (isAgentActor(actorOf(c))) {
+      throw new HttpError(403, "forbidden_actor", "The review chat may not import another reader's analysis.");
+    }
     const { report } = applyAnalysisImport(key, body, root);
     return c.json({ report });
   });
@@ -872,7 +1013,7 @@ export function createApp(opts: AppOptions = {}): Hono {
    * run's own `set-analysis` call, and this reads the current analysis to
    * build the envelope.
    */
-  app.post("/api/prs/:key/analysis/share-to-pr", async (c) => {
+  route("POST", "/api/prs/:key/analysis/shared", async (c) => {
     const key = keyParam(c);
     readMeta(key, root);
     if (isBusy(key)) {
@@ -884,14 +1025,14 @@ export function createApp(opts: AppOptions = {}): Hono {
     }
     const result = await shareAnalysisToPr(key, root);
     return c.json(result);
-  });
+  }, [{ method: "POST", path: "/api/prs/:key/analysis/share-to-pr" }]);
 
   /**
    * Import the newest marked comment on the PR's own conversation tab,
    * verifying it is for this PR and re-anchoring it exactly as the file
    * import does. 409s mid-run for the same reason `analysis/import` does.
    */
-  app.post("/api/prs/:key/analysis/import-from-pr", async (c) => {
+  route("POST", "/api/prs/:key/analysis/shared/import", async (c) => {
     const key = keyParam(c);
     readMeta(key, root);
     if (isBusy(key)) {
@@ -903,7 +1044,7 @@ export function createApp(opts: AppOptions = {}): Hono {
     }
     const result = await importAnalysisFromPr(key, root);
     return c.json(result);
-  });
+  }, [{ method: "POST", path: "/api/prs/:key/analysis/import-from-pr" }]);
 
   /**
    * Cheap read-only probe: is there a shared analysis comment on this PR, and
@@ -957,7 +1098,7 @@ export function createApp(opts: AppOptions = {}): Hono {
    * Who new comments on this PR are for. `null` goes back to the default by
    * author (your own PRs: notes for an agent; anyone else's: your review).
    */
-  app.post("/api/prs/:key/comment-audience", async (c) => {
+  route("PUT", "/api/prs/:key/comments/audience", async (c) => {
     const key = keyParam(c);
     readMeta(key, root);
     const body = await readJsonBody(c) as { audience?: unknown };
@@ -966,13 +1107,20 @@ export function createApp(opts: AppOptions = {}): Hono {
       throw new HttpError(400, "invalid_body", 'Body must include { audience: "github" | "agent" | null }');
     }
     return c.json(setCommentAudienceFor(key, parsed.data, root));
-  });
+  }, [{ method: "POST", path: "/api/prs/:key/comment-audience" }]);
 
   /**
    * Stop tracking a PR and delete its local state: analysis, progress,
    * comments and drafts, and its managed checkout. Nothing on GitHub changes.
    * Loopback-only like removing a repo, and 409 while it is busy.
    */
+  /**
+   * What removing this PR would lose (draft and pushed comments, notes for an
+   * agent) and whether something running blocks it now. Read-only, like the
+   * repo's `removal`.
+   */
+  app.get("/api/prs/:key/removal", (c) => c.json(prRemovalSummary(keyParam(c), root)));
+
   app.delete("/api/prs/:key", loopbackOnly({ port }), (c) => {
     const key = keyParam(c);
     const result = removePr(key, root);
@@ -1285,8 +1433,13 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   // Batch form (the per-file checkbox). Registered before the per-hunk route
   // so "viewed" is never read as a hunk id.
+  //
+  // `reviewer-state view` too: an entry may be `unit:<id>` (that unit's
+  // hunks), every entry is checked before anything is written, and the answer
+  // carries `text`, what the CLI prints (`?format=text` answers just that).
   app.post("/api/prs/:key/hunks/viewed", async (c) => {
     const key = keyParam(c);
+    const format = formatOf(c);
     const body = await readJsonBody(c) as { hunkIds?: unknown; viewed?: unknown };
     if (
       !Array.isArray(body.hunkIds) ||
@@ -1295,12 +1448,9 @@ export function createApp(opts: AppOptions = {}): Hono {
     ) {
       throw new HttpError(400, "invalid_body", "Body must be { hunkIds: string[], viewed: boolean }");
     }
-    try {
-      const state = setHunksViewed(key, body.hunkIds as string[], body.viewed, root);
-      return c.json({ state });
-    } catch (err) {
-      throw new HttpError(400, "unknown_hunk", (err as Error).message);
-    }
+    readMeta(key, root);
+    const out = markViewedOutput(key, body.hunkIds as string[], body.viewed, root);
+    return format === "text" ? textBody(c, out.text) : c.json({ state: out.state, text: out.text });
   });
 
   app.post("/api/prs/:key/hunks/:id/viewed", async (c) => {
@@ -1316,11 +1466,13 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   app.post("/api/prs/:key/units/:id/viewed", async (c) => {
     const key = keyParam(c);
+    const format = formatOf(c);
     const unitId = c.req.param("id");
     const body = await readJsonBody(c) as { viewed?: boolean };
     const viewed = body.viewed ?? true;
-    const state = setUnitViewed(key, unitId, viewed, root);
-    return c.json({ state });
+    readMeta(key, root);
+    const out = markViewedOutput(key, [`unit:${unitId}`], viewed, root);
+    return format === "text" ? textBody(c, out.text) : c.json({ state: out.state, text: out.text });
   });
 
   app.post("/api/prs/:key/units/:id", async (c) => {
@@ -1351,6 +1503,193 @@ export function createApp(opts: AppOptions = {}): Hono {
     });
   });
 
+  /* ------------------------------------------------- reviewer-state parity */
+
+  /*
+   * What the `reviewer-state` CLI reads and writes, as routes: the CLI calls
+   * these, and so can any script. Every read that prints something takes
+   * `?format=json|text` (json by default); `text` is byte for byte what the
+   * CLI prints, rendered by the same core functions (cli-output.ts). Where
+   * the text names the CLI itself (triage's `bodies:` line, changes' "show
+   * <id>" hint) it uses `?cli=<command>` when given, else this server's own
+   * wrapper. A read that names ids or selectors answers 200 with what did
+   * match, the rest in `unknown` (json) or the UNKNOWN_HEADER (text).
+   */
+
+  /** The PR's managed checkout, where an analysis's `architecture` quotes are checked. */
+  function managedCheckout(key: PrKey): string | undefined {
+    const dir = prCheckoutPath(key, root);
+    return fs.existsSync(dir) ? dir : undefined;
+  }
+  const cliOf = (c: Context) => c.req.query("cli") || cliCommand();
+
+  /** `reviewer-state report`: json is the whole state (`report --json`). */
+  app.get("/api/prs/:key/report", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    return formatOf(c) === "text" ? textBody(c, reportText(key, root)) : c.json(loadState(key, root));
+  });
+
+  /** `reviewer-state triage`: one revision's files and hunks at a glance. */
+  app.get("/api/prs/:key/triage", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const out = triageOutput(key, { rev: c.req.query("rev"), cliCommand: cliOf(c) }, root);
+    if (format === "text") return textBody(c, out.text);
+    return c.json({
+      revision: out.revision,
+      files: out.filesJson.files.map(({ hunks, ...file }) => ({
+        ...file,
+        hunks: hunks.map(({ text, addedLines, removedLines, ...hunk }) => ({
+          ...hunk,
+          added: addedLines.length,
+          removed: removedLines.length,
+        })),
+      })),
+    });
+  });
+
+  /**
+   * `reviewer-state show`: hunk bodies. `select` takes hunk ids (or unique
+   * prefixes of 6+ characters), file paths, globs and `unit:<id>`; `all=1`
+   * every hunk but generated files', `needs=1` adds every hunk still to
+   * classify, `rev` another revision. A large text answer goes to a scratch
+   * file and says where, unless `inline=1`.
+   */
+  app.get("/api/prs/:key/hunks", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const out = showOutput(
+      key,
+      {
+        selectors: listQuery(c, "select"),
+        rev: c.req.query("rev"),
+        all: flag(c, "all"),
+        needs: flag(c, "needs"),
+        inline: format === "json" || flag(c, "inline"),
+      },
+      root,
+    );
+    if (format === "text") return textBody(c, out.text, out.unknown);
+    return c.json({
+      revision: out.revision,
+      hunks: out.hunks.map(({ file, hunk }) => ({ ...hunk, path: file.path })),
+      unknown: out.unknown,
+    });
+  });
+
+  /** `reviewer-state changes`: the units revision `n` reworked. */
+  app.get("/api/prs/:key/revisions/:n/changes", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const n = Number(c.req.param("n"));
+    if (!Number.isInteger(n)) throw new HttpError(400, "invalid_revision", `Invalid revision "${c.req.param("n")}"`);
+    const out = changesOutput(
+      key,
+      { rev: String(n), inline: format === "json" || flag(c, "inline"), showCommand: `${cliOf(c)} show ${keyToString(key)}` },
+      root,
+    );
+    if (format === "text") return textBody(c, out.text);
+    return c.json({
+      revision: out.revision,
+      previousRevision: out.report?.previousRevision ?? null,
+      summary: out.summary,
+      count: out.count,
+      units: changedUnitsSummary(out),
+    });
+  });
+
+  /** `reviewer-state units`: `ids` (comma-separated) narrows it. */
+  app.get("/api/prs/:key/units", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const out = unitsOutput(key, listQuery(c, "ids"), root);
+    if (formatOf(c) === "text") return textBody(c, out.text, out.unknown);
+    return c.json({ units: out.units, unknown: out.unknown });
+  });
+
+  /** `reviewer-state description`: the author's title and description, stored locally. */
+  app.get("/api/prs/:key/description", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const out = descriptionOutput(key, root);
+    if (formatOf(c) === "text") return textBody(c, out.text);
+    return c.json({ title: out.title, author: out.author, body: out.body });
+  });
+
+  /**
+   * `reviewer-state history`: a file's commits in the managed checkout, or
+   * blame for `lines` (`40-60` or `42`). 409 without a managed checkout.
+   */
+  app.get("/api/prs/:key/history", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const filePath = c.req.query("path");
+    if (!filePath) throw new HttpError(400, "missing_path", "Query must include ?path=");
+    const lines = c.req.query("lines");
+    const text = historyOutput(key, filePath, { lines, limit: c.req.query("limit") }, root);
+    if (format === "text") return textBody(c, text);
+    return c.json({ path: filePath, mode: lines === undefined ? "log" : "blame", text });
+  });
+
+  /** `reviewer-state ci`: CI from Purview's cache, never fetched. */
+  app.get("/api/prs/:key/ci", (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    return c.json(cachedCi(key, root));
+  });
+
+  /*
+   * The analysis writes. Each answers JSON with `text`, what the CLI prints
+   * (`?format=text` answers just that), and validates in core: a payload it
+   * refuses is a 400 with core's reason, and nothing is written. The chat
+   * may call these (see `chatMayWrite`).
+   */
+
+  /** `reviewer-state set-shape`: a key present replaces that view, null drops it. */
+  app.patch("/api/prs/:key/shape", async (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const body = await readJsonBody(c);
+    const out = validated(() => setShapeOutput(key, body, { checkout: managedCheckout(key) }, root));
+    return format === "text" ? textBody(c, out.text) : c.json({ state: out.state, text: out.text });
+  });
+
+  /** `reviewer-state set-revision-summary` for revision `n`: `{text}`. */
+  app.put("/api/prs/:key/revisions/:n/summary", async (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const body = (await readJsonBody(c)) as { text?: unknown };
+    const out = validated(() => setRevisionSummaryOutput(key, body?.text, c.req.param("n"), root));
+    return format === "text"
+      ? textBody(c, out.output)
+      : c.json({ revision: out.revision, summary: out.text, state: out.state, text: out.output });
+  });
+
+  /**
+   * `reviewer-state set-units`: `{units: [{id, ...patch, note?}], note?}`,
+   * all or nothing. A new id creates a unit (full shape), an existing one
+   * takes a partial patch; `addHunks`/`removeHunkIds` move hunks between
+   * units in the same write. `note` (per unit, or for all) is recorded with a
+   * classification correction.
+   */
+  app.post("/api/prs/:key/units", async (c) => {
+    const key = keyParam(c);
+    readMeta(key, root);
+    const format = formatOf(c);
+    const body = (await readJsonBody(c)) as { units?: unknown; note?: unknown };
+    const out = validated(() => setUnitsOutput(key, body, root));
+    return format === "text"
+      ? textBody(c, out.text)
+      : c.json({ unitIds: out.unitIds, warnings: out.warnings, state: out.state, text: out.text });
+  });
+
   /* --------------------------------------------------------------- diffs */
 
   /**
@@ -1367,11 +1706,32 @@ export function createApp(opts: AppOptions = {}): Hono {
    * context" reveals around hunks. `lines: null` means the file does not exist
    * there (deleted by the PR). Checkout first, contents API otherwise.
    */
+  //
+  // `side=base` (`reviewer-state base-file`): the file at the revision's
+  // merge base (`rev`, the current one by default), from the managed
+  // checkout; a renamed file asked for by its new path is read at its old
+  // one. `{sha, path, lines}`, `lines: null` when the PR added the file; with
+  // `format=text`, the raw file (404 when the PR added it).
   app.get("/api/prs/:key/file", async (c) => {
     const key = keyParam(c);
     readMeta(key, root);
     const filePath = c.req.query("path");
     if (!filePath) throw new HttpError(400, "missing_path", "Query must include ?path=");
+    const side = c.req.query("side") ?? "head";
+    if (side !== "head" && side !== "base") throw new HttpError(400, "invalid_side", '`side` is "head" or "base"');
+    if (side === "base") {
+      const format = formatOf(c);
+      try {
+        const out = baseFileOutput(key, filePath, { rev: c.req.query("rev") }, root);
+        if (format === "text") return textBody(c, new Uint8Array(out.content));
+        return c.json({ sha: out.baseSha, path: out.path, revision: out.revision, lines: toLines(out.content.toString("utf8")) });
+      } catch (err) {
+        if (format === "json" && (err as { code?: string }).code === "not_at_base") {
+          return c.json({ sha: null, path: filePath, revision: null, lines: null });
+        }
+        throw err;
+      }
+    }
     try {
       return c.json(await fileLinesAtHead(key, filePath, root));
     } catch (err) {
@@ -1533,8 +1893,64 @@ export function createApp(opts: AppOptions = {}): Hono {
     }
   }
 
-  app.get("/api/prs/:key/comments", (c) => {
+  /* -------------------------------------------------- external agents */
+
+  /**
+   * An agent working outside Purview (Claude Code through the purview skill)
+   * reads the PR's comments and the cached GitHub threads, and writes its own
+   * drafts — the same reach as the in-app agent's tools, enforced here rather
+   * than in the skill's text. It names itself on every write; the name becomes
+   * the draft's author and is the only thing it may change. Nothing here
+   * publishes, pushes, submits, resolves or reacts: drafts wait for the reader.
+   * It uses the comment routes like everyone else, naming itself with
+   * `agent` (body, or `?agent=` on a delete); `?view=agent` is its reading
+   * of them. The old `/agent/*` paths are aliases of those, implying
+   * `view=agent` (so `agent` is required there). A chat request (actor
+   * header) is already an agent: its header names it, and an `agent` it
+   * sends is ignored.
+   */
+  const AgentNameSchema = z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent must be a lowercase id such as claude-code")
+    .refine((name) => name !== "you", "agent names the agent; \"you\" is the reader");
+
+  function agentOf(value: unknown): AgentActor {
+    const parsed = AgentNameSchema.safeParse(value);
+    if (!parsed.success) {
+      throw new HttpError(
+        400,
+        "invalid_agent",
+        value === undefined || value === ""
+          ? 'Name yourself with "agent" (a lowercase id such as claude-code).'
+          : parsed.error.issues[0].message,
+      );
+    }
+    return { agent: parsed.data };
+  }
+
+  /** A draft an agent may change, or a refusal. */
+  function agentDraft(key: PrKey, id: string): Comment {
+    const target = readComments(key, root).find((cc) => cc.id === id);
+    if (!target) throw new HttpError(404, "not_found", `No comment "${id}"`);
+    const refusal = agentChangeRefusal(target);
+    if (refusal) throw new HttpError(409, refusal.code, refusal.message);
+    return target;
+  }
+
+  /** Whether this request is an outside agent's: it named itself, or came through an `/agent/*` path. */
+  function outsideAgent(c: Context, named: unknown): boolean {
+    if (isAgentActor(actorOf(c))) return false;
+    return named !== undefined || aliasQuery(c, "view") === "agent";
+  }
+
+  route("GET", "/api/prs/:key/comments", (c) => {
     const key = keyParam(c);
+    // The agent's reading: every local comment, nothing else.
+    if (aliasQuery(c, "view") === "agent") {
+      readMeta(key, root);
+      return c.json({ comments: readComments(key, root) });
+    }
     // `deleted` is the trash (deleted drafts, restorable for a while) — see
     // comments.ts. It is never mixed into `comments`.
     return c.json({
@@ -1542,7 +1958,7 @@ export function createApp(opts: AppOptions = {}): Hono {
       deleted: readDeletedComments(key, root),
       archived: readArchivedComments(key, root),
     });
-  });
+  }, [{ method: "GET", path: "/api/prs/:key/agent/comments", query: { view: "agent" } }]);
 
   /**
    * Set comments aside (the notes copied for an agent, say): out of the
@@ -1558,7 +1974,7 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   app.post("/api/prs/:key/comments/archived/:id/restore", (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     const comment = restoreArchivedComment(key, id, root);
     if (!comment) throw new HttpError(404, "not_found", `No archived comment "${id}"`);
     return c.json({ comment });
@@ -1566,7 +1982,7 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   app.delete("/api/prs/:key/comments/archived/:id", (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     if (!deleteArchivedComment(key, id, root)) throw new HttpError(404, "not_found", `No archived comment "${id}"`);
     pruneAttachments(key, allCommentBodies(key, root), root);
     return c.json({ ok: true });
@@ -1621,14 +2037,27 @@ export function createApp(opts: AppOptions = {}): Hono {
     }
   }
 
-  app.post("/api/prs/:key/comments", async (c) => {
+  route("POST", "/api/prs/:key/comments", async (c) => {
     const key = keyParam(c);
     const actor = actorOf(c);
-    const body = await readJsonBody(c);
+    const { agent: named, ...input } = (await readJsonBody(c)) as Record<string, unknown>;
+    if (outsideAgent(c, named)) {
+      readMeta(key, root);
+      const agent = agentOf(named);
+      // As the in-app agent's tool: a line on the new side unless told
+      // otherwise, and a reply goes to GitHub's thread, never to an agent.
+      const body = {
+        ...input,
+        ...(input.line !== undefined && input.side === undefined ? { side: "RIGHT" } : {}),
+        ...(typeof input.inReplyTo === "string" ? { audience: "github" } : {}),
+      };
+      assertNewCommentInDiff(key, body);
+      return c.json({ comment: createComment(key, body, agent) }, 201);
+    }
     assertCommentRevision(key, c.req.header("X-Purview-Revision"));
-    if (c.req.header(ACTOR_HEADER) !== undefined) assertNewCommentInDiff(key, body);
-    return c.json({ comment: createComment(key, body, actor) }, 201);
-  });
+    if (c.req.header(ACTOR_HEADER) !== undefined) assertNewCommentInDiff(key, input);
+    return c.json({ comment: createComment(key, input, actor) }, 201);
+  }, [{ method: "POST", path: "/api/prs/:key/agent/drafts", query: { view: "agent" } }]);
 
   /**
    * "Publish now": one GitHub draft goes out as a standalone review comment,
@@ -1638,7 +2067,7 @@ export function createApp(opts: AppOptions = {}): Hono {
    */
   app.post("/api/prs/:key/comments/:id/publish", async (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     const body = await readJsonBody(c) as { confirm?: unknown };
     const actor = actorOf(c);
     if (isAgentActor(actor)) {
@@ -1714,10 +2143,21 @@ export function createApp(opts: AppOptions = {}): Hono {
     return c.json({ comment, url: created.htmlUrl });
   });
 
-  app.delete("/api/prs/:key/comments/:id", async (c) => {
+  route("DELETE", "/api/prs/:key/comments/:id", async (c) => {
     const key = keyParam(c);
+    const id = param(c, "id");
+    const named = ((await readJsonBody(c)) as { agent?: unknown }).agent ?? c.req.query("agent");
+    if (outsideAgent(c, named)) {
+      const agent = agentOf(named);
+      agentDraft(key, id);
+      // The same path as the reader's delete: a draft goes to the trash,
+      // restorable from Purview for a while.
+      const result = await deleteComment(key, id, root, agent);
+      if (!result.removed) throw new HttpError(404, "not_found", `No comment "${id}"`);
+      pruneAttachments(key, allCommentBodies(key, root), root);
+      return c.json({ ok: true, trashed: result.trashed ?? false });
+    }
     assertCommentRevision(key, c.req.header("X-Purview-Revision"));
-    const id = c.req.param("id");
     const actor = actorOf(c);
     const target = readComments(key, root).find((cc) => cc.id === id);
     if (!target) throw new HttpError(404, "not_found", `No comment "${id}"`);
@@ -1729,12 +2169,12 @@ export function createApp(opts: AppOptions = {}): Hono {
     pruneAttachments(key, allCommentBodies(key, root), root);
     // A failed remote delete is reported, never fatal — see comments.ts.
     return c.json({ ok: true, trashed: result.trashed ?? false, remote: result.remote ?? null });
-  });
+  }, [{ method: "DELETE", path: "/api/prs/:key/agent/drafts/:id", query: { view: "agent" } }]);
 
   /** Bring a deleted draft back out of the trash (same id, still a draft). */
   app.post("/api/prs/:key/comments/:id/restore", (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     const comment = restoreDeletedComment(key, id, root);
     if (!comment) {
       throw new HttpError(404, "not_found", `No deleted comment "${id}" to restore (it may have expired)`);
@@ -1745,7 +2185,7 @@ export function createApp(opts: AppOptions = {}): Hono {
   /** Put back the body a draft had before its latest edit (see `undoCommentEdit`). */
   app.post("/api/prs/:key/comments/:id/undo-edit", (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     const result = undoCommentEdit(key, id, root);
     if (!result.ok) {
       if (result.reason === "not_found") throw new HttpError(404, "not_found", `No comment "${id}"`);
@@ -1768,7 +2208,7 @@ export function createApp(opts: AppOptions = {}): Hono {
    */
   app.post("/api/prs/:key/comments/:id/reanchor", async (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     const target = readComments(key, root).find((cc) => cc.id === id);
     if (!target) throw new HttpError(404, "not_found", `No comment "${id}"`);
     if (target.status !== "draft" || target.subjectType !== "line" || target.inReplyTo) {
@@ -1805,10 +2245,34 @@ export function createApp(opts: AppOptions = {}): Hono {
    *     current diff; GitHub itself is never consulted for this, since a
    *     draft never left the local store.
    */
-  app.patch("/api/prs/:key/comments/:id", async (c) => {
+  route("PATCH", "/api/prs/:key/comments/:id", async (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
-    const body = await readJsonBody(c) as {
+    const id = param(c, "id");
+    const raw = await readJsonBody(c);
+    if (outsideAgent(c, (raw as { agent?: unknown })?.agent)) {
+      // An agent changes a draft's text or audience, nothing else.
+      const parsed = z
+        .object({ agent: z.unknown(), body: z.string().optional(), audience: CommentAudienceSchema.optional() })
+        .strict()
+        .safeParse(raw);
+      const { body, audience } = parsed.success ? parsed.data : {};
+      if (!parsed.success || (body === undefined && audience === undefined) || body?.trim() === "") {
+        throw new HttpError(
+          400,
+          "invalid_body",
+          'Send { "agent": "<you>", "body": "<new text>" } and/or "audience": "github" | "agent"; nothing else can change.',
+        );
+      }
+      const agent = agentOf(parsed.data.agent);
+      agentDraft(key, id);
+      if (body !== undefined) assertAttachmentRefsExist(key, body, root);
+      let comment = audience !== undefined ? setCommentAudience(key, id, audience, root, agent) : null;
+      if (body !== undefined) comment = updateCommentBody(key, id, body, root, agent).comment ?? null;
+      if (!comment) throw new HttpError(404, "not_found", `No comment "${id}"`);
+      return c.json({ comment });
+    }
+    const { agent: _ignored, ...rest } = raw as Record<string, unknown>;
+    const body = rest as {
       body?: unknown;
       confirm?: boolean;
       line?: unknown;
@@ -1947,117 +2411,7 @@ export function createApp(opts: AppOptions = {}): Hono {
       const e = classifyGhReviewError(err);
       return c.json({ comment: result.comment, remote: { ok: false, reason: e.message } });
     }
-  });
-
-  /* -------------------------------------------------- external agents */
-
-  /**
-   * An agent working outside Purview (Claude Code through the purview skill)
-   * reads the PR's comments and the cached GitHub threads, and writes its own
-   * drafts — the same reach as the in-app agent's tools, enforced here rather
-   * than in the skill's text. It names itself on every write; the name becomes
-   * the draft's author and is the only thing it may change. Nothing here
-   * publishes, pushes, submits, resolves or reacts: drafts wait for the reader.
-   * A chat request (actor header) never reaches these writes: the actor guard
-   * above confines it to the comment routes.
-   */
-  const AgentNameSchema = z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent must be a lowercase id such as claude-code")
-    .refine((name) => name !== "you", "agent names the agent; \"you\" is the reader");
-
-  function agentOf(value: unknown): AgentActor {
-    const parsed = AgentNameSchema.safeParse(value);
-    if (!parsed.success) {
-      throw new HttpError(
-        400,
-        "invalid_agent",
-        value === undefined || value === ""
-          ? 'Name yourself with "agent" (a lowercase id such as claude-code).'
-          : parsed.error.issues[0].message,
-      );
-    }
-    return { agent: parsed.data };
-  }
-
-  /** A draft an agent may change, or a refusal. */
-  function agentDraft(key: PrKey, id: string): Comment {
-    const target = readComments(key, root).find((cc) => cc.id === id);
-    if (!target) throw new HttpError(404, "not_found", `No comment "${id}"`);
-    const refusal = agentChangeRefusal(target);
-    if (refusal) throw new HttpError(409, refusal.code, refusal.message);
-    return target;
-  }
-
-  app.get("/api/prs/:key/agent/comments", (c) => {
-    const key = keyParam(c);
-    readMeta(key, root);
-    return c.json({ comments: readComments(key, root) });
-  });
-
-  /** From threads.json only: never asks GitHub. `fetchedAt` says how old it is. */
-  app.get("/api/prs/:key/agent/threads", (c) => {
-    const key = keyParam(c);
-    readMeta(key, root);
-    const only = z.enum(["mine", "unresolved", "all"]).catch("all").parse(c.req.query("only"));
-    return c.json(compactThreads(readThreadsCache(key, root), only, c.req.query("path") || undefined));
-  });
-
-  app.post("/api/prs/:key/agent/drafts", async (c) => {
-    const key = keyParam(c);
-    readMeta(key, root);
-    const { agent: name, ...input } = (await readJsonBody(c)) as Record<string, unknown>;
-    const agent = agentOf(name);
-    // As the in-app agent's tool: a line on the new side unless told
-    // otherwise, and a reply goes to GitHub's thread, never to an agent.
-    const body = {
-      ...input,
-      ...(input.line !== undefined && input.side === undefined ? { side: "RIGHT" } : {}),
-      ...(typeof input.inReplyTo === "string" ? { audience: "github" } : {}),
-    };
-    assertNewCommentInDiff(key, body);
-    return c.json({ comment: createComment(key, body, agent) }, 201);
-  });
-
-  app.patch("/api/prs/:key/agent/drafts/:id", async (c) => {
-    const key = keyParam(c);
-    const id = c.req.param("id");
-    const raw = await readJsonBody(c);
-    const parsed = z
-      .object({ agent: z.unknown(), body: z.string().optional(), audience: CommentAudienceSchema.optional() })
-      .strict()
-      .safeParse(raw);
-    const { body, audience } = parsed.success ? parsed.data : {};
-    if (!parsed.success || (body === undefined && audience === undefined) || body?.trim() === "") {
-      throw new HttpError(
-        400,
-        "invalid_body",
-        'Send { "agent": "<you>", "body": "<new text>" } and/or "audience": "github" | "agent"; nothing else can change.',
-      );
-    }
-    const agent = agentOf(parsed.data.agent);
-    agentDraft(key, id);
-    if (body !== undefined) assertAttachmentRefsExist(key, body, root);
-    let comment = audience !== undefined ? setCommentAudience(key, id, audience, root, agent) : null;
-    if (body !== undefined) comment = updateCommentBody(key, id, body, root, agent).comment ?? null;
-    if (!comment) throw new HttpError(404, "not_found", `No comment "${id}"`);
-    return c.json({ comment });
-  });
-
-  app.delete("/api/prs/:key/agent/drafts/:id", async (c) => {
-    const key = keyParam(c);
-    const id = c.req.param("id");
-    const body = (await readJsonBody(c)) as { agent?: unknown };
-    const agent = agentOf(body.agent ?? c.req.query("agent"));
-    agentDraft(key, id);
-    // The same path as the reader's delete: a draft goes to the trash,
-    // restorable from Purview for a while.
-    const result = await deleteComment(key, id, root, agent);
-    if (!result.removed) throw new HttpError(404, "not_found", `No comment "${id}"`);
-    pruneAttachments(key, allCommentBodies(key, root), root);
-    return c.json({ ok: true, trashed: result.trashed ?? false });
-  });
+  }, [{ method: "PATCH", path: "/api/prs/:key/agent/drafts/:id", query: { view: "agent" } }]);
 
   /* ---------------------------------------------------------- attachments */
 
@@ -2107,7 +2461,7 @@ export function createApp(opts: AppOptions = {}): Hono {
   /** Drop a local attachment nothing refers to (a thumbnail removed, a composer discarded). */
   app.delete("/api/prs/:key/attachments/:id", (c) => {
     const key = keyParam(c);
-    const id = c.req.param("id");
+    const id = param(c, "id");
     const outcome = deleteAttachment(key, id, allCommentBodies(key, root), root);
     if (outcome === "missing") throw new HttpError(404, "not_found", `No attachment "${id}"`);
     if (outcome === "referenced") {
@@ -2154,10 +2508,16 @@ export function createApp(opts: AppOptions = {}): Hono {
     return key;
   }
 
-  app.get("/api/prs/:key/threads", async (c) => {
+  route("GET", "/api/prs/:key/threads", async (c) => {
     const key = trackedKey(c);
+    // `?cached=1`: from threads.json only, never asking GitHub; `fetchedAt`
+    // says how old it is. What an agent reads (`only`, `path` narrow it).
+    if (["1", "true"].includes(aliasQuery(c, "cached") ?? "")) {
+      const only = z.enum(["mine", "unresolved", "all"]).catch("all").parse(c.req.query("only"));
+      return c.json(compactThreads(readThreadsCache(key, root), only, c.req.query("path") || undefined));
+    }
     return c.json(await loadThreads(key, { root, aiReviewers: readConfig(root).aiReviewers }));
-  });
+  }, [{ method: "GET", path: "/api/prs/:key/agent/threads", query: { cached: "1" } }]);
 
   app.post("/api/prs/:key/comments/:commentId/reactions", async (c) => {
     const key = trackedKey(c);
@@ -2223,7 +2583,7 @@ export function createApp(opts: AppOptions = {}): Hono {
   for (const action of ["resolve", "unresolve"] as const) {
     app.post(`/api/prs/:key/threads/:id/${action}`, async (c) => {
       const key = trackedKey(c);
-      const id = c.req.param("id");
+      const id = param(c, "id");
       try {
         const result = await setThreadResolved(key, id, action === "resolve", root);
         log.info("github", `${shortKey(key)}  thread ${action === "resolve" ? "resolved" : "unresolved"}`, { id });
@@ -2924,13 +3284,13 @@ export function createApp(opts: AppOptions = {}): Hono {
 
   /* -------------------------------------------------------- misc / debug */
 
-  app.get("/api/prs/:key/migration/:revision", (c) => {
+  route("GET", "/api/debug/prs/:key/migration/:revision", (c) => {
     const key = keyParam(c);
     const revision = Number(c.req.param("revision"));
     const report = readMigrationReport(key, revision, root);
     if (!report) throw new HttpError(404, "not_found", `No migration report for revision ${revision}`);
     return c.json(report);
-  });
+  }, [{ method: "GET", path: "/api/prs/:key/migration/:revision" }]);
 
   /**
    * "Has this PR moved since we last fetched it?" — one cheap `gh` call,
@@ -2943,7 +3303,7 @@ export function createApp(opts: AppOptions = {}): Hono {
     return c.json(await checkStaleness(key, root));
   });
 
-  app.get("/api/prs/:key/coverage", (c) => {
+  route("GET", "/api/debug/prs/:key/coverage", (c) => {
     const key = keyParam(c);
     const state = loadState(key, root);
     const coverage = analysisCoverage(state, {
@@ -2952,7 +3312,7 @@ export function createApp(opts: AppOptions = {}): Hono {
       unassigned: state.unassignedHunkIds,
     });
     return c.json(coverage);
-  });
+  }, [{ method: "GET", path: "/api/prs/:key/coverage" }]);
 
   /* ---------------------------------------------------------- static web */
 

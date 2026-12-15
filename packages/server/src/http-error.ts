@@ -20,6 +20,11 @@ export function classifyError(err: unknown): HttpError {
     const e = err as { code: string; message: string; detail?: string; status: number };
     return new HttpError(e.status, e.code, e.message);
   }
+  // core's reviewer-state commands (cli-output.ts): a refusal with its own status.
+  if ((err as { name?: string } | null)?.name === "CommandError") {
+    const e = err as { code: string; message: string; status: number };
+    return new HttpError(e.status, e.code, e.message);
+  }
   // core's discard guards (see `discardRevision`): a refusal, not a failure.
   if ((err as { name?: string } | null)?.name === "DiscardRefusedError") {
     const e = err as { code: string; message: string };

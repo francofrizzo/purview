@@ -133,13 +133,13 @@ describe("comment audience (routes)", () => {
   it("the reader can flip a PR's switch, and clear it back to the default", async () => {
     setAuthor("alice");
     cacheViewer("bob");
-    const flipped = await req("POST", `/api/prs/${k}/comment-audience`, { audience: "agent" });
+    const flipped = await req("PUT", `/api/prs/${k}/comments/audience`, { audience: "agent" });
     expect(await flipped.json()).toEqual({ effective: "agent", override: "agent" });
     expect((await create()).audience).toBe("agent");
     expect((await (await req("GET", `/api/prs/${k}`)).json()).meta.commentAudience).toBe("agent");
-    const cleared = await req("POST", `/api/prs/${k}/comment-audience`, { audience: null });
+    const cleared = await req("PUT", `/api/prs/${k}/comments/audience`, { audience: null });
     expect(await cleared.json()).toEqual({ effective: "github", override: null });
-    expect((await req("POST", `/api/prs/${k}/comment-audience`, { audience: "me" })).status).toBe(400);
+    expect((await req("PUT", `/api/prs/${k}/comments/audience`, { audience: "me" })).status).toBe(400);
   });
 
   it("PATCH { audience } moves a draft, alone or with a body, and refuses a pushed one", async () => {

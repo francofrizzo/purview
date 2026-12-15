@@ -115,6 +115,38 @@ export async function removeRepo(repo: RepoKey, root = stateRoot()): Promise<Rep
   return { ...summary, removedCheckouts };
 }
 
+export interface PrRemovalSummary {
+  /** `host/owner/repo/number` */
+  key: string;
+  /** local-only drafts for GitHub: lost with the PR */
+  draftComments: number;
+  /** in a pending review on GitHub: they stay there, only Purview's copy goes */
+  pushedComments: number;
+  /** notes for a coding agent (never sent to GitHub): lost with the PR */
+  agentNotes: number;
+  /** what blocks removing it right now, if anything */
+  busy: "analysis" | "chat" | null;
+}
+
+/** What `removePr` would lose, and whether it can run now. Read-only. */
+export function prRemovalSummary(key: PrKey, root = stateRoot()): PrRemovalSummary {
+  if (!prExists(key, root)) throw new HttpError(404, "not_found", `${keyToString(key)} is not tracked in Purview`);
+  let draftComments = 0;
+  let pushedComments = 0;
+  let agentNotes = 0;
+  try {
+    for (const c of readComments(key, root)) {
+      if (c.audience === "agent") agentNotes++;
+      else if (c.status === "draft") draftComments++;
+      else if (c.status === "pushed") pushedComments++;
+    }
+  } catch {
+    /* an unreadable comments file still goes; it just can't be counted */
+  }
+  const busy = isBusy(key) ? "analysis" : chatBusy(key) ? "chat" : null;
+  return { key: keyToString(key), draftComments, pushedComments, agentNotes, busy };
+}
+
 export interface PrRemovalResult {
   /** `host/owner/repo/number` */
   key: string;

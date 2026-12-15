@@ -252,7 +252,7 @@ describe("POST /api/prs/:key/analysis/import", () => {
     claude = fakeClaude({ hang: true, lines: scriptedRun() });
     claude.install();
 
-    const analyzeRes = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const analyzeRes = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(analyzeRes.status).toBe(200);
 
     const exportRes = await app.request(`/api/prs/${encodedKey}/analysis/export`);
@@ -265,7 +265,7 @@ describe("POST /api/prs/:key/analysis/import", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("analysis_in_progress");
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     await analysisIdle();
   });
 });

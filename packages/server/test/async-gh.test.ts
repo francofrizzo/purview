@@ -34,7 +34,7 @@ it.each(["threads", "staleness", "review"])("serves another request while /%s wa
   const request = app.request(`${url}/${endpoint}`).then(res => { finished = true; return res; });
   await started;
   try {
-    expect((await app.request(`${url}/analysis-job`)).status).toBe(200);
+    expect((await app.request(`${url}/analysis`)).status).toBe(200);
     expect(finished).toBe(false);
   } finally {
     release("{}");
@@ -42,7 +42,7 @@ it.each(["threads", "staleness", "review"])("serves another request while /%s wa
   expect((await request).status).toBe(200);
 });
 
-it.each(["add", "refresh"])("serves analysis-job while %s waits for gh", async (operation) => {
+it.each(["add", "refresh"])("serves the analysis status while %s waits for gh", async (operation) => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "purview-async-gh-"));
   buildFixture(root);
   const app = createApp({ stateDir: root, webDist: path.join(root, "no-web"), autoAnalyze: false });
@@ -75,7 +75,7 @@ it.each(["add", "refresh"])("serves analysis-job while %s waits for gh", async (
     .then(res => { finished = true; return res; });
   await started;
   try {
-    expect((await app.request(`${url}/analysis-job`)).status).toBe(200);
+    expect((await app.request(`${url}/analysis`)).status).toBe(200);
     expect(finished).toBe(false);
   } finally {
     release();

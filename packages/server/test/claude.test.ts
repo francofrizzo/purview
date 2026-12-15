@@ -163,7 +163,7 @@ describe("headless skill text", () => {
 describe("analysis job lifecycle", () => {
   it("runs queued -> running -> done and records the events", async () => {
     buildFixture(root);
-    const res = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(res.status).toBe(200);
     expect((await res.json()).job.status).toBe("queued");
 
@@ -186,7 +186,7 @@ describe("analysis job lifecycle", () => {
     claude = fakeClaude({ exitCode: 3, stderr: "boom", lines: scriptedRun({ isError: true }) });
     claude.install();
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
 
     const job = readJob(key, root)!;
@@ -200,13 +200,13 @@ describe("analysis job lifecycle", () => {
     claude = fakeClaude({ hang: true, lines: scriptedRun() });
     claude.install();
 
-    const first = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const first = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(first.status).toBe(200);
-    const second = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const second = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(second.status).toBe(409);
     expect((await second.json()).error).toBe("analysis_in_progress");
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     await analysisIdle();
   });
 
@@ -216,14 +216,14 @@ describe("analysis job lifecycle", () => {
     claude = fakeClaude({ hang: true, lines: scriptedRun() });
     claude.install();
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     // Wait for the slot to actually pick it up before cancelling.
     for (let i = 0; i < 200 && readJob(key, root)?.status !== "running"; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
     expect(readJob(key, root)!.status).toBe("running");
 
-    const res = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     expect(res.status).toBe(200);
     await analysisIdle();
     expect(readJob(key, root)!.status).toBe("cancelled");
@@ -233,7 +233,7 @@ describe("analysis job lifecycle", () => {
 
   it("409s on cancel when nothing is in progress", async () => {
     buildFixture(root);
-    const res = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     expect(res.status).toBe(409);
   });
 
@@ -280,20 +280,20 @@ describe("analysis job lifecycle", () => {
 
   it("exposes the job on the list and detail endpoints", async () => {
     buildFixture(root);
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
 
     const list = await (await app.request("/api/prs")).json();
     expect(list.prs[0].analysisJob.status).toBe("done");
     const detail = await (await app.request(`/api/prs/${encodedKey}`)).json();
     expect(detail.analysisJob.status).toBe("done");
-    const single = await (await app.request(`/api/prs/${encodedKey}/analysis-job`)).json();
+    const single = await (await app.request(`/api/prs/${encodedKey}/analysis`)).json();
     expect(single.job.status).toBe("done");
   });
 
   it("binds the analysis run to the review tools, with the model explicit", async () => {
     buildFixture(root);
-    await app.request(`/api/prs/${encodedKey}/analyze`, {
+    await app.request(`/api/prs/${encodedKey}/analysis`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ fresh: true }),
@@ -343,7 +343,7 @@ describe("analysis job lifecycle", () => {
     claude.restore();
     claude = fakeClaude({ autoAnalysis: false });
     claude.install();
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true }) });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true }) });
     await analysisIdle();
     expect(readJob(key, root)).toMatchObject({ status: "failed", error: "The run ended without saving an analysis" });
   });
@@ -351,7 +351,7 @@ describe("analysis job lifecycle", () => {
   it("keeps the system prompt the same for every PR of the same kind", async () => {
     fs.writeFileSync(path.join(process.env.REVIEWER_SKILL_DIR!, "RUBRIC.md"), "RUBRIC BODY\n");
     buildFixture(root);
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     const system = flag(claude.runs[0].argv, "--append-system-prompt");
     expect(system).toContain("RUBRIC BODY");
@@ -362,7 +362,7 @@ describe("analysis job lifecycle", () => {
 
   it("uses the incremental flow when an analysis already exists", async () => {
     buildFixture(root); // fixture ships an analysis-set event
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     expect(claude.promptOf(0)).toContain("refresh incrementally");
     const run = claude.runs[0];
@@ -377,7 +377,7 @@ describe("analysis job lifecycle", () => {
 
   it("analyzes from scratch on request: the first-analysis flow although units exist", async () => {
     buildFixture(root); // fixture ships an analysis-set event
-    const res = await app.request(`/api/prs/${encodedKey}/analyze`, {
+    const res = await app.request(`/api/prs/${encodedKey}/analysis`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ fresh: true }),
@@ -396,7 +396,7 @@ describe("analysis job lifecycle", () => {
   it("writes in the configured language from scratch, and keeps the PR's own language on a refresh", async () => {
     buildFixture(root); // fixture ships an analysis-set event, in English
     writeConfig({ analysisLanguage: "Spanish" }, root);
-    await app.request(`/api/prs/${encodedKey}/analyze`, {
+    await app.request(`/api/prs/${encodedKey}/analysis`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ fresh: true }),
@@ -408,7 +408,7 @@ describe("analysis job lifecycle", () => {
     expect(claude.promptOf(0).match(/LANGUAGE:/g)).toHaveLength(1);
 
     // A refresh does not switch a PR's language halfway: it follows the analysis it extends.
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     const refresh = claude.promptOf(1);
     // What the from-scratch run (the fake) saved.
@@ -448,7 +448,7 @@ describe("analysis job lifecycle", () => {
     });
     claude.install();
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true }) });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true }) });
     await analysisIdle();
 
     const job = readJob(key, root)!;
@@ -502,7 +502,7 @@ describe("analysis job lifecycle", () => {
     expect(argv).not.toContain("--session-id");
 
     // Analyzing the same revision again, once it has an analysis, is a rerun.
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     expect(readJob(key, root)!.metrics!.run!.kind).toBe("rerun");
   });
@@ -531,7 +531,7 @@ describe("analysis job lifecycle", () => {
       { analysisAgent: { harness: "claude-shared", effort: "none" } },
       root,
     );
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
 
     const argv = claude.runs[0].argv;
@@ -710,7 +710,7 @@ index 0000000..4444444
     expect(readMeta(key, root).analysisPending).toBeDefined();
 
     await archive(false);
-    const res = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(res.status).toBe(200);
     expect(readMeta(key, root).analysisPending).toBeUndefined();
     expect((await detail()).analysisPending).toBeNull();
@@ -725,7 +725,7 @@ index 0000000..4444444
     await archive(true);
     setGhRunner(ghFor([NEW_FILE], "3"));
     await app.request(`/api/prs/${encodedKey}/refresh`, { method: "POST" });
-    const res = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(res.status).toBe(200);
     expect((await res.json()).job.status).toBe("queued");
     await analysisIdle();
@@ -908,7 +908,7 @@ describe("POST /repo-path", () => {
     });
     expect((await set.json()).checkoutMismatch).toBeNull();
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     expect(readJob(key, root)!.metrics!.run!.checkout).toBe(fs.realpathSync(wt.path));
     // With a checkout the run is told to verify claims there.
@@ -941,7 +941,7 @@ describe("POST /repo-path", () => {
       checkedOutSha: expect.stringMatching(/^[0-9a-f]{40}$/),
     });
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     // The run still gets the checkout, but is told not to trust it.
     expect(readJob(key, root)!.metrics!.run!.checkout).toBe(fs.realpathSync(repo.path));
@@ -964,7 +964,7 @@ describe("POST /repo-path", () => {
     // `wt feature-x` happens only now — resolution is per run, so it counts.
     const wt = addWorktree(repo.path, path.join(root, "wt-feature"), "feature-x");
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     expect(readJob(key, root)!.metrics!.run!.checkout).toBe(fs.realpathSync(wt.path));
   });
@@ -986,7 +986,7 @@ describe("POST /repo-path", () => {
     const detail = await app.request(`/api/prs/${encodedKey}`);
     expect(detail.status).toBe(200);
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     expect(readJob(key, root)!.status).toBe("done");
     expect(readJob(key, root)!.metrics!.run!.checkout).toBeUndefined();
@@ -1638,7 +1638,7 @@ describe("model selection", () => {
       { analysisAgent: { harness: "claude-shared", model: "gpt-9" } },
       root,
     );
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     expect(claude.runs).toHaveLength(0);
     const job = readJob(key, root)!;
@@ -1682,7 +1682,7 @@ describe("model selection", () => {
 
   it("passes --model on every spawn, defaulting to opus for both kinds of run", async () => {
     buildFixture(root);
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     await sendChat("hi");
 
@@ -1701,7 +1701,7 @@ describe("model selection", () => {
       root,
     );
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     await analysisIdle();
     await sendChat("hi");
 
@@ -1832,7 +1832,7 @@ describe("GET /events", () => {
     expect(first).toContain('"job":null');
     expect(first).toContain('"replay":true');
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     // Transitions can coalesce into one chunk, so keep everything seen so far.
     let seen = first;
     while (!seen.includes('"status":"done"')) {

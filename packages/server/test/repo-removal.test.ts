@@ -167,7 +167,7 @@ describe("DELETE /api/repos/:rkey", () => {
     claude.restore();
     claude = fakeClaude({ hang: true, lines: scriptedRun() });
     claude.install();
-    expect((await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" })).status).toBe(200);
+    expect((await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" })).status).toBe(200);
 
     const summary = await (await app.request(`/api/repos/${encodedRepo}/removal`)).json();
     expect(summary.busy).toEqual([{ key: keyToString(key), reason: "analysis" }]);
@@ -176,7 +176,7 @@ describe("DELETE /api/repos/:rkey", () => {
     expect((await res.json()).error).toBe("repo_busy");
     expect(fs.existsSync(repoDir(repo, root))).toBe(true);
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     await analysisIdle();
     expect((await app.request(`/api/repos/${encodedRepo}`, { method: "DELETE" })).status).toBe(200);
   });
@@ -380,13 +380,13 @@ describe("DELETE /api/prs/:key", () => {
     claude.restore();
     claude = fakeClaude({ hang: true, lines: scriptedRun() });
     claude.install();
-    expect((await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" })).status).toBe(200);
+    expect((await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" })).status).toBe(200);
     const res = await app.request(`/api/prs/${encodedKey}`, { method: "DELETE" });
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("pr_busy");
     expect(listPrs(root).map(keyToString)).toContain(keyToString(key));
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     await analysisIdle();
     expect((await app.request(`/api/prs/${encodedKey}`, { method: "DELETE" })).status).toBe(200);
   });

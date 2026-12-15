@@ -166,13 +166,13 @@ afterEach(async () => {
 
 /* -------------------------------------------------- share-to-pr / post-comment */
 
-describe("POST /api/prs/:key/analysis/share-to-pr", () => {
+describe("POST /api/prs/:key/analysis/shared", () => {
   it("posts a new marked comment when none exists yet", async () => {
     buildFixture(root);
     const gh = ghWithComments();
     setGhRunner(gh);
 
-    const res = await app.request(`/api/prs/${encodedKey}/analysis/share-to-pr`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis/shared`, { method: "POST" });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.updated).toBe(false);
@@ -186,12 +186,12 @@ describe("POST /api/prs/:key/analysis/share-to-pr", () => {
     const gh = ghWithComments();
     setGhRunner(gh);
 
-    const first = await app.request(`/api/prs/${encodedKey}/analysis/share-to-pr`, { method: "POST" });
+    const first = await app.request(`/api/prs/${encodedKey}/analysis/shared`, { method: "POST" });
     expect((await first.json()).updated).toBe(false);
     expect(gh.comments).toHaveLength(1);
     const firstId = gh.comments[0].id;
 
-    const second = await app.request(`/api/prs/${encodedKey}/analysis/share-to-pr`, { method: "POST" });
+    const second = await app.request(`/api/prs/${encodedKey}/analysis/shared`, { method: "POST" });
     const secondBody = await second.json();
     expect(secondBody.updated).toBe(true);
     expect(gh.comments).toHaveLength(1); // still just the one comment
@@ -206,27 +206,27 @@ describe("POST /api/prs/:key/analysis/share-to-pr", () => {
     const gh = ghWithComments();
     setGhRunner(gh);
 
-    const analyzeRes = await app.request(`/api/prs/${encodedKey}/analyze`, { method: "POST" });
+    const analyzeRes = await app.request(`/api/prs/${encodedKey}/analysis`, { method: "POST" });
     expect(analyzeRes.status).toBe(200);
 
-    const res = await app.request(`/api/prs/${encodedKey}/analysis/share-to-pr`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis/shared`, { method: "POST" });
     expect(res.status).toBe(409);
 
-    await app.request(`/api/prs/${encodedKey}/analyze`, { method: "DELETE" });
+    await app.request(`/api/prs/${encodedKey}/analysis`, { method: "DELETE" });
     await analysisIdle();
   });
 });
 
 /* --------------------------------------------------------------- import-from-pr */
 
-describe("POST /api/prs/:key/analysis/import-from-pr", () => {
+describe("POST /api/prs/:key/analysis/shared/import", () => {
   it("imports the newest marked comment and reports its provenance", async () => {
     buildFixture(root);
     const seeded = seedMarkedComment("head1", "teammate");
     const gh = ghWithComments({ seedComments: [seeded] });
     setGhRunner(gh);
 
-    const res = await app.request(`/api/prs/${encodedKey}/analysis/import-from-pr`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis/shared/import`, { method: "POST" });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.author).toBe("teammate");
@@ -243,7 +243,7 @@ describe("POST /api/prs/:key/analysis/import-from-pr", () => {
     buildFixture(root);
     setGhRunner(ghWithComments());
 
-    const res = await app.request(`/api/prs/${encodedKey}/analysis/import-from-pr`, { method: "POST" });
+    const res = await app.request(`/api/prs/${encodedKey}/analysis/shared/import`, { method: "POST" });
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe("no_shared_analysis");
   });
