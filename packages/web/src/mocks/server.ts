@@ -421,6 +421,20 @@ function relayer(rkey: string): void {
   };
 }
 
+/**
+ * Like the server's: a note an agent holds whose body changed keeps what it
+ * was handed in `previousPickup` (pending again); back to that body, it is
+ * picked up as it was.
+ */
+function settlePickup(c: DraftComment, before: string) {
+  const held = c.previousPickup ?? (c.pickedUp ? { ...c.pickedUp, body: before } : undefined);
+  delete c.pickedUp;
+  delete c.previousPickup;
+  if (!held) return;
+  if (isForAgent(c) && held.body === c.body) c.pickedUp = { at: held.at, by: held.by };
+  else c.previousPickup = held;
+}
+
 /** `host/owner/repo` out of a `host/owner/repo/number` PR key. */
 function repoKeyOfPr(key: string): string {
   return key.split("/").slice(0, 3).join("/");
@@ -1634,7 +1648,10 @@ export const mockApi = {
     await delay(60);
     const at = new Date().toISOString();
     const pending = drafts.filter((d) => d.audience === "agent" && !d.pickedUp);
-    for (const d of pending) d.pickedUp = { at, by: "Amp" };
+    for (const d of pending) {
+      d.pickedUp = { at, by: "Amp" };
+      delete d.previousPickup;
+    }
     ampStatus = { ...ampStatus, sending: false, sentAt: at, sent: pending.length, error: undefined };
     return mockApi.ampStatus(_key);
   },
@@ -1725,8 +1742,9 @@ export const mockApi = {
         "Editing a submitted (public) comment is visible to others; resend with { confirm: true }",
       );
     }
+    const before = target.body;
     target.body = input.body;
-    delete target.pickedUp;
+    settlePickup(target, before);
     const comment = structuredClone(target);
     if (target.status === "draft") return { comment, remote: null };
     // Mock GitHub: comments we never got an id back for cannot be mirrored.
@@ -1857,8 +1875,9 @@ export const mockApi = {
     if (!target) throw new ApiError("not_found", 404, `No comment "${id}"`);
     const last = target.history?.pop();
     if (!last) throw new ApiError("no_history", 409, "This comment has no earlier body to go back to");
+    const before = target.body;
     target.body = last.body;
-    delete target.pickedUp;
+    settlePickup(target, before);
     target.lastEditedBy = target.history?.[target.history.length - 1]?.replacedBy;
     return structuredClone(target);
   },

@@ -69,6 +69,7 @@ import {
   useAddPr,
   useDeletePr,
   useRepoConfig,
+  useAmpStatus,
 } from "../api/hooks";
 import { ApiError, errorText, isNetworkError } from "../api/errors";
 import { AnalysisBanner, ArchivedSkipBanner } from "../components/Analysis";
@@ -96,7 +97,7 @@ import { buildThreadGroups, remoteReplyTarget, replyTarget, type DisplayThread }
 import { Modal } from "../components/Modal";
 import { ViewOptions } from "../components/ViewOptions";
 import { showsReviewers } from "../components/Reviewers";
-import type { CommentActionError } from "../components/CommentCard";
+import { NotesSendToAmpContext, type CommentActionError } from "../components/CommentCard";
 import { FileRows, UnitBrief, UnitEnd, bareFiles } from "../components/UnitBrief";
 import { FinishReviewPanel } from "../components/FinishReview";
 import { RightDock, type DockTab } from "../components/RightDock";
@@ -279,6 +280,9 @@ export function PrView() {
   const staleness = useStaleness(prKey);
   // Comment pictures: where editors upload to, and how bodies find their local copies.
   const attachmentScope = useAttachmentScope(prKey);
+  // Notes for agents that go to an Amp thread by themselves: the Amp line says what waits.
+  const amp = useAmpStatus(prKey).data;
+  const notesSendToAmp = Boolean(amp?.mine && amp.on && amp.thread && amp.cli !== false);
   const stale = staleness.data?.stale === true;
 
   // Seeded from `?view=`, `?unit=` and `?file=` so a reload or a link opens
@@ -2024,6 +2028,7 @@ export function PrView() {
     ) : null;
   return (
     <AttachmentContext.Provider value={attachmentScope}>
+    <NotesSendToAmpContext.Provider value={notesSendToAmp}>
     <FindingActionsContext.Provider value={findingActions}>
     <GlossaryContext.Provider value={glossary}>
     <div className="flex h-full flex-col">
@@ -2754,6 +2759,7 @@ export function PrView() {
     </div>
     </GlossaryContext.Provider>
     </FindingActionsContext.Provider>
+    </NotesSendToAmpContext.Provider>
     </AttachmentContext.Provider>
   );
 }

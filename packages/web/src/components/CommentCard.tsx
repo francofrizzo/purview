@@ -10,7 +10,7 @@
  * actions show when the pointer is on the card.
  */
 
-import { useMemo, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useEffect, useState, type ReactNode } from "react";
 import type { ChatRef, CommentAudience, CommentStatus, DraftComment } from "../api/types";
 import { formatComment, type DiffContext } from "../lib/agentExport";
 import { isForAgent, isRange, lineLabel, outdatedCommentTip } from "../lib/comments";
@@ -72,6 +72,18 @@ export const AGENT_LOOK = {
   tint: "var(--agent-soft)",
 };
 
+/**
+ * The PR's notes for agents go to an Amp thread on their own as they are
+ * saved: the Amp line over the notes tells what waits, so a card does not.
+ */
+export const NotesSendToAmpContext = createContext(false);
+
+/** "5m ago", or "just now" as is. */
+function agoText(at: string): string {
+  const age = formatCompactAge(Math.max(0, Date.now() - Date.parse(at)));
+  return age === "just now" ? age : `${age} ago`;
+}
+
 /** The actions a comment offers; each one is optional and hidden when absent. */
 export interface CommentActions {
   onEdit?: EditComment;
@@ -123,6 +135,7 @@ export function CommentCard({
 }) {
   const status: CommentStatus = comment.status ?? "draft";
   const forAgent = isForAgent(comment);
+  const sendsToAmp = useContext(NotesSendToAmpContext);
   const meta = forAgent ? AGENT_LOOK : COMMENT_STATUS[status];
   const { onEdit, onDelete, onArchive, onQuote, exportCtx, onUndoEdit, undoing, onMove, moving, onPublish } = actions;
   const deleting = actions.deleting === comment.id;
@@ -288,10 +301,21 @@ export function CommentCard({
       {/* A GitHub draft goes to agents too when Settings says so: it was seen, not picked up. */}
       {comment.pickedUp && (forAgent || comment.status === "draft") ? (
         <div className="text-[11px]" style={{ color: "var(--fg-muted)" }} data-tip={formatFullTimestamp(comment.pickedUp.at)} data-testid="comment-picked-up">
-          <UiText>{forAgent ? "Picked up by" : "Seen by"}</UiText> {comment.pickedUp.by} · <UiText>{(() => {
-            const age = formatCompactAge(Math.max(0, Date.now() - Date.parse(comment.pickedUp.at)));
-            return age === "just now" ? age : `${age} ago`;
-          })()}</UiText>
+          <UiText>{forAgent ? "Picked up by" : "Seen by"}</UiText> {comment.pickedUp.by} · <UiText>{agoText(comment.pickedUp.at)}</UiText>
+        </div>
+      ) : forAgent && status === "draft" && comment.previousPickup ? (
+        // The agent still works from the text it was handed: say so, until it picks up this one.
+        <div
+          className="text-[11px]"
+          style={{ color: "var(--fg-muted)" }}
+          data-tip={`Picked up ${formatFullTimestamp(comment.previousPickup.at)}; the next pickup gets this text`}
+          data-testid="comment-edited-since-pickup"
+        >
+          <UiText>Edited since</UiText> {comment.previousPickup.by} <UiText>picked it up</UiText> · <UiText>{agoText(comment.previousPickup.at)}</UiText>
+        </div>
+      ) : forAgent && status === "draft" && !sendsToAmp ? (
+        <div className="text-[11px]" style={{ color: "var(--fg-faint)" }} data-testid="comment-waiting-pickup">
+          <UiText>Not picked up by an agent yet</UiText>
         </div>
       ) : null}
       <CommentBody

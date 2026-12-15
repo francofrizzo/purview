@@ -1003,6 +1003,11 @@ export interface DraftComment {
   /** absent on older servers — treat as "github" */
   audience?: CommentAudience;
   pickedUp?: PickedUp;
+  /**
+   * What an agent was handed before the note changed under it (edited, or
+   * moved to GitHub): pending again until the next pickup. Absent on older servers.
+   */
+  previousPickup?: PreviousPickup;
   /** absent on older servers — treat as "line" */
   subjectType?: CommentSubject;
   /** set once the comment exists on GitHub; needed to mirror an edit remotely */
@@ -1646,6 +1651,7 @@ export interface SkillManifest {
 }
 
 export interface PickedUp { at: string; by: string }
+export interface PreviousPickup extends PickedUp { body: string }
 
 export interface Editor { id: string; name: string; available: boolean; command: string }
 

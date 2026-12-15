@@ -33,6 +33,9 @@ test("a note waiting for an agent goes to the thread with send now, and shows it
   // A GitHub draft moved to the notes for agents waits to be picked up.
   await page.getByTestId("move-draft-1").click();
   const agent = page.getByTestId("drawer-section-agent");
+  // The Amp line says what waits; the card leaves it to it.
+  await expect(agent.getByTestId("amp-send-now")).toBeVisible();
+  await expect(agent.getByTestId("comment-card-draft-1").getByTestId("comment-waiting-pickup")).toHaveCount(0);
   await agent.getByTestId("amp-send-now").click();
   await expect(agent.getByTestId("amp-thread")).toContainText(/sent 1 note just now/);
   await expect(agent.getByTestId("comment-card-draft-1")).toContainText("Picked up by Amp");

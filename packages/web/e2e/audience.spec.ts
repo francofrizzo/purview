@@ -31,6 +31,26 @@ test("the drawer files comments by audience; a draft moves between the two", asy
   await expect(page.getByTestId("publish-draft-2")).toHaveCount(0);
 });
 
+test("a note's card says whether an agent has its text: waiting, picked up, or edited since", async ({ page }) => {
+  await openComments(page);
+  const agent = page.getByTestId("drawer-section-agent");
+  const note = agent.getByTestId("comment-card-draft-agent-1");
+  await expect(note.getByTestId("comment-picked-up")).toContainText("Picked up by Claude Code");
+  await expect(note.getByTestId("comment-waiting-pickup")).toHaveCount(0);
+
+  // Edited after the pickup: the agent still holds the old text.
+  await page.getByTestId("edit-draft-agent-1").click();
+  await page.getByTestId("editor-draft-agent-1").fill("an edited note for the agent");
+  await page.getByTestId("save-draft-agent-1").click();
+  await expect(note.getByTestId("comment-edited-since-pickup")).toContainText("Edited since Claude Code picked it up · 5m ago");
+  await expect(note.getByTestId("comment-picked-up")).toHaveCount(0);
+
+  // A GitHub draft moved to the notes has never been picked up; GitHub drafts never say it.
+  await page.getByTestId("move-draft-1").click();
+  await expect(agent.getByTestId("comment-card-draft-1").getByTestId("comment-waiting-pickup")).toHaveText("Not picked up by an agent yet");
+  await expect(page.getByTestId("drawer-section-github").getByTestId("comment-waiting-pickup")).toHaveCount(0);
+});
+
 test("the switch decides what a new comment is for; `a` flips it", async ({ page }) => {
   await openUnit(page, UNITS.reconcile);
   // GitHub is the unremarked default; only the agent case shows in the top bar.
