@@ -1480,6 +1480,7 @@ export function PrView() {
       onJumpHunk={jumpToUnitHunk}
       onCite={() => quote({ kind: "unit", id: u.id })}
       onMove={(attention) => reclassifyUnit(u.id, { attention })}
+      onEdit={(patch) => reclassifyUnit(u.id, patch)}
       changelog={{ activeRevisions: highlightRevisions, onSelectRevision: toggleHighlight }}
       extra={
         isGeneratedUnit(u) ? (
@@ -1554,7 +1555,7 @@ export function PrView() {
     { label: "marking the hunk viewed", error: setHunkViewed.error },
     { label: "marking the hunks viewed", error: setHunksViewed.error },
     { label: "marking the unit viewed", error: setUnitViewed.error },
-    { label: "reclassifying the unit", error: patchUnit.error },
+    { label: patchUnit.variables?.patch.attention ? "reclassifying the unit" : "editing the unit", error: patchUnit.error },
     { label: "archiving the PR", error: setArchived.error },
   ]);
 

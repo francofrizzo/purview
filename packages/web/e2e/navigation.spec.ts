@@ -290,6 +290,28 @@ test("the brief cites its unit in the chat and moves it to another group", async
   await expect(page.getByTestId("group-must-read").locator("xpath=..")).toContainText(UNITS.reconcile.slice(0, 30));
 });
 
+test("the brief edits its unit's title and description in place", async ({ page }) => {
+  const brief = page.getByTestId("unit-brief");
+  await brief.getByTestId("edit-unit-ledger-reconciliation").click();
+  const title = page.getByTestId("unit-editor-title");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue(UNITS.reconcile);
+  // Esc cancels: nothing changes.
+  await title.fill("Not kept");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("unit-editor")).toHaveCount(0);
+  await expect(page.getByTestId("unit-row-ledger-reconciliation")).toContainText(UNITS.reconcile);
+
+  await brief.getByTestId("edit-unit-ledger-reconciliation").click();
+  await page.getByTestId("unit-editor-title").fill("Ledger reconciliation, renamed");
+  await page.getByTestId("unit-editor-summary").fill("Compares the **ledger** with the gateway every night.");
+  await page.getByTestId("unit-editor-summary").press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("unit-editor")).toHaveCount(0);
+  await expect(page.getByTestId("unit-row-ledger-reconciliation")).toContainText("Ledger reconciliation, renamed");
+  // The description renders its markdown, as before.
+  await expect(brief.locator("strong", { hasText: "ledger" })).toBeVisible();
+});
+
 test("the revision menu lights up what a revision changed", async ({ page }) => {
   await page.getByTestId("revision-menu").click();
   const r3 = page.getByTestId("highlight-revision-3");

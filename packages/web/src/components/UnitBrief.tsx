@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FileEntry, HeartSegment, Hunk, PrDetail, ReviewUnit } from "../api/types";
 import { isGeneratedUnit } from "../api/types";
 import { orderUnitHunks, shownFindings, skippedIds } from "../lib/diffModel";
@@ -16,7 +16,7 @@ import { InlineMarkdown } from "./Markdown";
 import { OverflowMenu } from "./OverflowMenu";
 import { UnitChangelog } from "./UnitChangelog";
 import { UnitDiagram } from "./UnitDiagram";
-import { IconCheck, IconClose, IconEyeOff, IconFile, IconHeart, IconHistory, IconQuote, IconWarning } from "./icons";
+import { IconCheck, IconClose, IconEdit, IconEyeOff, IconFile, IconHeart, IconHistory, IconQuote, IconWarning } from "./icons";
 import { UiText } from "./UiText";
 
 const ATTENTION_WORD: Record<ReviewUnit["attention"], string> = {
@@ -203,6 +203,7 @@ export function UnitBrief({
   onJumpHunk,
   onCite,
   onMove,
+  onEdit,
   changelog,
   extra,
   highlight,
@@ -215,6 +216,8 @@ export function UnitBrief({
   onCite?: () => void;
   /** a correction of the analysis: the unit belongs in another group */
   onMove?: (attention: ReviewUnit["attention"]) => void;
+  /** the reader rewrites the unit's title and summary, as `set-unit` would */
+  onEdit?: (patch: Pick<ReviewUnit, "title" | "summary">) => void;
   changelog?: { activeRevisions: readonly number[]; onSelectRevision: (r: number) => void };
   /** under the summary: the generated file list */
   extra?: ReactNode;
@@ -256,6 +259,10 @@ export function UnitBrief({
   // opens the list that says which ones are on and takes them off.
   const highlighting = (changelog?.activeRevisions.length ?? 0) > 0;
   const [historyOpen, setHistoryOpen] = useState(highlighting);
+  const [editing, setEditing] = useState(false);
+  // Another unit opened under the same brief: its edit is not this one's.
+  useEffect(() => setEditing(false), [unit.id]);
+  const editable = !generated && Boolean(onEdit);
   useEffect(() => {
     if (highlighting) setHistoryOpen(true);
   }, [highlighting]);
@@ -263,7 +270,16 @@ export function UnitBrief({
   return (
     <div className="flex flex-col gap-3 pb-3 pl-[34px] pr-4 text-xs leading-5" data-testid="unit-brief">
       <div className="flex flex-col gap-2">
-        {unit.summary ? (
+        {editing && editable && onEdit ? (
+          <UnitEditor
+            unit={unit}
+            onCancel={() => setEditing(false)}
+            onSave={(patch) => {
+              setEditing(false);
+              onEdit(patch);
+            }}
+          />
+        ) : unit.summary ? (
           <p className="text-[13px] leading-[20px]" style={{ color: "var(--fg)" }}>
             <InlineMarkdown text={unit.summary} />
           </p>
@@ -357,7 +373,7 @@ export function UnitBrief({
           opens what each revision changed here below it, each a toggle for
           the diff's highlight; while a highlight is on, it names it, with its
           way out. */}
-      {revisionCount || highlight || (!generated && (onCite || onMove)) ? (
+      {revisionCount || highlight || (!generated && (onCite || onMove || onEdit)) ? (
         // A little closer than the brief's sections: it reads with the counts.
         <div className="-mt-1 flex items-center gap-1">
           {revisionCount || highlight ? (
@@ -416,8 +432,22 @@ export function UnitBrief({
             ) : null}
           </span>
           ) : null}
-          {!generated && (onCite || onMove) ? (
+          {!generated && (onCite || onMove || onEdit) ? (
             <span className="ml-auto flex items-center">
+              {editable ? (
+                <button
+                  type="button"
+                  className="rounded p-1 hover:bg-[var(--bg-hover)] hover:!text-[var(--fg)]"
+                  style={editing ? { color: "var(--fg)", background: "var(--bg-hover)" } : { color: "var(--fg-faint)" }}
+                  aria-pressed={editing}
+                  onClick={() => setEditing((v) => !v)}
+                  data-tip="Edit the title and description"
+                  aria-label="Edit the title and description"
+                  data-testid={`edit-unit-${unit.id}`}
+                >
+                  <IconEdit width={12} height={12} />
+                </button>
+              ) : null}
               {onCite ? (
                 <button
                   type="button"
@@ -463,6 +493,98 @@ export function UnitBrief({
           onSelectRevision={changelog?.onSelectRevision}
         />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The unit's title and summary, rewritten in place. Saving sends both through
+ * the same route as `reviewer-state set-unit`; the summary is markdown and
+ * renders as before once saved. Enter in the title or ⌘↵ anywhere saves, Esc
+ * cancels.
+ */
+function UnitEditor({
+  unit,
+  onSave,
+  onCancel,
+}: {
+  unit: ReviewUnit;
+  onSave: (patch: Pick<ReviewUnit, "title" | "summary">) => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState(unit.title);
+  const [summary, setSummary] = useState(unit.summary ?? "");
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const canSave = title.trim().length > 0;
+  const changed = title.trim() !== unit.title || summary.trim() !== (unit.summary ?? "").trim();
+  const save = () => {
+    if (!canSave) return;
+    if (!changed) return onCancel();
+    onSave({ title: title.trim(), summary: summary.trim() });
+  };
+  return (
+    <div
+      className="flex flex-col rounded-md"
+      style={{ background: "var(--bg-raised)", border: "1px solid var(--border)" }}
+      data-testid="unit-editor"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          e.preventDefault();
+          onCancel();
+        } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey || e.target === titleRef.current)) {
+          e.preventDefault();
+          save();
+        }
+      }}
+    >
+      {/* A title wraps like the sidebar row's; Enter saves rather than breaking the line. */}
+      <textarea
+        ref={titleRef}
+        rows={2}
+        aria-label="Unit title"
+        placeholder="Title"
+        data-testid="unit-editor-title"
+        className="block w-full resize-none bg-transparent px-2.5 pb-1 pt-2 text-[13px] font-semibold leading-[18px] outline-none"
+        style={{ color: "var(--fg)", borderBottom: "1px solid var(--border)" }}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <textarea
+        rows={5}
+        aria-label="Unit description"
+        placeholder="What the unit does (markdown)"
+        data-testid="unit-editor-summary"
+        className="block w-full resize-y bg-transparent px-2.5 py-1.5 text-[13px] leading-[20px] outline-none"
+        style={{ color: "var(--fg)" }}
+        value={summary}
+        onChange={(e) => setSummary(e.target.value)}
+      />
+      <div className="flex items-center gap-1.5 px-2.5 pb-2">
+        <span className="text-2xs" style={{ color: "var(--fg-faint)" }}>
+          <UiText>⌘↵ saves · esc cancels</UiText>
+        </span>
+        <button type="button" className="btn ml-auto" onClick={onCancel} data-testid="unit-editor-cancel">
+          <UiText>cancel</UiText>
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!canSave}
+          onClick={save}
+          data-tip="Save the title and description"
+          data-tip-key="⌘↵"
+          data-testid="unit-editor-save"
+        >
+          <UiText>save</UiText>
+        </button>
+      </div>
     </div>
   );
 }
