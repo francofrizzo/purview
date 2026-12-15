@@ -162,14 +162,37 @@ citation-shaped hole in it. Findings are local annotations: they never block, ne
 and are never posted to GitHub. A refresh drops them from any unit whose hunks changed, so
 a stale claim can't outlive the code it was checked against.
 
-The CLI (`reviewer-state`, shipped by `packages/core`) is also usable directly:
-`init`, `refresh`, `set-analysis`, `set-unit`, `set-units` (an all-or-nothing batch of
-unit patches), `units` (compact unit listing), `view`, `report`, `list`, `sync`, and
-`discard-revision <key> <n>` for a revision fetched while the author was mid-rebase, and
-`remove-repo <host/owner/repo> --yes`, which deletes all of Purview's local state for a repo
-(through the running server; nothing on GitHub changes).
+## The purview CLI
 
-Each of its reads and analysis writes is also a route of the running server, for scripts:
+`purview` does from the terminal what the app does, through the running server (it never
+touches the state directory itself, so the app and the CLI cannot disagree). `purview help`
+lists everything; `purview <group> --help` explains a group. A `<pr>` is its URL,
+`owner/repo#123`, or its Purview key (`host/owner/repo/123`).
+
+| Group | Commands |
+| --- | --- |
+| `purview pr` | `list [--archived\|--all] [--tag t]`, `add <url>`, `show`, `refresh`, `discard-revision <pr> <n>`, `archive`, `unarchive`, `rm --yes`, `tag`, `rename-tag`, `sync`, `ci`, `description`, `reviewers [--add\|--remove <login>]`, `open` |
+| `purview code` | `triage`, `show <pr> <selectors…>`, `changes`, `file <pr> <path> [--base]`, `history`, `blame` |
+| `purview analysis` | `start [--fresh] [--wait]`, `status [--wait]`, `cancel`, `export [-o file]`, `import <pr> <file>`, `share`, `import-from-pr`, `write --file`, `shape --file`, `revision-summary` |
+| `purview unit` | `list [ids…]`, `set --file [--id] [--note]` |
+| `purview view` | `<pr> <hunkId\|unit:<id>>… [--unview]` |
+| `purview comment` | `list`, `add`, `edit`, `delete`, `restore`, `undo`, `move`, `publish --yes`, `audience` |
+| `purview review` | `show`, `body`, `submit --approve\|--request-changes\|--comment --yes`, `discard` |
+| `purview thread` | `list [--mine\|--unresolved]`, `resolve`, `unresolve`, `react <pr> <commentId> <emoji>` |
+| `purview chat` | `<pr>` (the conversation), `<pr> "<message>"` (streams the reply), `stop`, `clear`, `rewind`, `agent` |
+| `purview repo` | `list`, `archive`, `unarchive`, `rm --yes`, `import [--own] [--days n] [--dry-run]`, `config [get\|set …]` |
+| | `purview config [get\|set <field> <value>]`, `purview agents`, `purview version [--check]`, `purview skill status` |
+
+Reads take `--json` for the server's JSON. Anything public (`review submit`, `comment
+publish`) or destructive (`pr rm`, `repo rm`) asks for `--yes` first. When the server is not
+running, every command says so and exits 1; `purview` itself starts it, and `purview skill
+install` works without it. `PURVIEW_PORT` points the CLI at another port.
+
+`reviewer-state`, the CLI's old name, still works for this release: each old command runs as
+its `purview` command (`report` → `pr show`, `show` → `code show`, `set-analysis` →
+`analysis write`, `base-file` → `code file --base`, …) and prints one line on stderr naming it.
+
+Each command is a route of the running server, which scripts can call too:
 `GET /api/prs/:key/report`, `triage`, `hunks?select=…`, `units`, `revisions/:n/changes`,
 `description`, `history?path=…`, `ci`, `file?path=…&side=base`, and `PATCH …/shape`,
 `POST …/units`, `PUT …/revisions/:n/summary`, `POST …/analysis/import`. A read takes
@@ -284,7 +307,7 @@ worktrees are never used or touched. The configured path only locates the reposi
 clone, a worktree, or a bare repo with worktrees all work); a missing head commit is fetched
 with `git fetch <remote> refs/pull/<n>/head`, from the remote whose URL matches the PR's
 repo. Each checkout costs about the size of the repo's tracked files (objects are shared
-with your clone). `reviewer-state base-file <key> <path>` prints a file as it was at the
+with your clone). `purview code file <pr> <path> --base` prints a file as it was at the
 merge base. Checkouts of merged, closed, archived or untracked PRs are removed at server
 startup and after archiving. If the managed checkout cannot be made (no matching remote,
 fetch fails) the run falls back to the behavior above. Set `"managedCheckouts": false` in

@@ -7,6 +7,8 @@ app, not for git: say what changed in the review, not which file moved.
 
 ## Unreleased
 
+- **The whole review from the terminal.** `purview pr`, `code`, `analysis`, `comment`, `review`, `thread`, `chat`, `repo` and `config` do what the app does, with Purview running. `purview help` lists every command.
+- **reviewer-state commands under `purview`.** Each `reviewer-state` command has a `purview` name, such as `purview code show` for `show`. The old names still work this release and print the new one.
 - **Removing PRs from Purview.** "remove from Purview…" in a PR's ⋯ menu, the trash button on an archived row and Remove in the selection bar delete everything Purview keeps for those PRs. A watched repo may bring a PR back; "archive instead" in the confirm keeps it out.
 - **Pickup status on notes for agents.** A note's card in the comments panel says when no agent has picked it up yet, or that you edited it since one did.
 - **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it and when. It reads the repo's Local checkout, set in the repo's settings.
