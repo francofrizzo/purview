@@ -2835,19 +2835,24 @@ export function DiffPane({
       ) : null}
       {selection && onQuote ? (
         <div
-          className="surface absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full px-2.5 py-1 elev-2"
+          // Sized to its content (left-1/2 alone would cap it at half the pane),
+          // at most the pane less its margins; a long file name gives way first.
+          className="surface absolute bottom-4 left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-1 elev-2"
           data-testid="quote-selection"
         >
-          <span className="font-mono text-2xs" style={{ color: "var(--fg-muted)" }}>
-            {selection.path.split("/").pop()}:{Math.min(selection.anchor, selection.focus)}
-            {selectionCount > 1 ? `–${Math.max(selection.anchor, selection.focus)}` : ""}
-            {selection.side === "old" ? " (old)" : ""}
+          <span className="flex min-w-0 font-mono text-2xs" style={{ color: "var(--fg-muted)" }} data-tip={selection.path}>
+            <span className="min-w-0 truncate">{selection.path.split("/").pop()}</span>
+            <span className="shrink-0">
+              :{Math.min(selection.anchor, selection.focus)}
+              {selectionCount > 1 ? `–${Math.max(selection.anchor, selection.focus)}` : ""}
+              {selection.side === "old" ? " (old)" : ""}
+            </span>
           </span>
           {/* A range that straddles two hunks can't be commented on (GitHub
               refuses it), so the button says why instead of disappearing. */}
           <button
             type="button"
-            className="btn"
+            className="btn shrink-0"
             data-testid="comment-selection-button"
             disabled={!selectionTarget}
             data-tip={
@@ -2864,7 +2869,7 @@ export function DiffPane({
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary shrink-0"
             data-testid="quote-selection-button"
             onClick={quoteSelection}
           >
@@ -2873,7 +2878,7 @@ export function DiffPane({
           </button>
           <button
             type="button"
-            className="text-2xs"
+            className="shrink-0 text-2xs"
             style={{ color: "var(--fg-faint)" }}
             onClick={() => setSelection(null)}
             data-tip="Clear the selection"
