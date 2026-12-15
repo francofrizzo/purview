@@ -511,6 +511,8 @@ export const DiffLine = memo(function DiffLine({
     <div
       className="diff-line group relative"
       data-type={row.type}
+      data-old-line={row.oldNumber}
+      data-new-line={row.newNumber}
       data-moved={moved ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-changed={changed ? "true" : undefined}
@@ -641,6 +643,8 @@ function SplitHalf({
     <div
       className="diff-half group/half"
       data-type={row.type}
+      data-old-line={row.oldNumber}
+      data-new-line={row.newNumber}
       data-moved={moved ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-changed={changed ? "true" : undefined}

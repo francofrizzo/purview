@@ -101,6 +101,7 @@ import {
   IconUnfold,
 } from "./icons";
 import { UiText } from "./UiText";
+import { LineBlame } from "./LineBlame";
 import { MatchBadge } from "./UnitSidebar";
 
 export interface HunkEntry {
@@ -2906,6 +2907,7 @@ export function DiffPane({
       {onDefinitionClick ? (
         <div ref={defHoverRef} aria-hidden className="def-hover-overlay" style={{ display: "none" }} />
       ) : null}
+      {settings.diffBlame ? <LineBlame scrollRef={scrollRef} detail={detail} /> : null}
       <div
         ref={scrollRef}
         data-diff-scroller=""
@@ -2983,6 +2985,9 @@ export function DiffPane({
             <div
               key={vi.key}
               data-index={vi.index}
+              data-path={
+                row.type === "line" || row.type === "split" ? row.entry.file.path : row.type === "ctx" ? row.path : undefined
+              }
               data-flash={vi.key === flashKey ? "true" : undefined}
               data-sticky={stickyTop !== null ? "true" : undefined}
               data-heart={heartMarks(row) ? "true" : undefined}

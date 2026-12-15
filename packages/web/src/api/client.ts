@@ -87,6 +87,7 @@ import type {
   VersionInfo,
   SkillManifest,
   AmpStatus,
+  BlameResponse,
 } from "./types";
 
 export const MOCK = import.meta.env.VITE_MOCK === "1";
@@ -707,6 +708,12 @@ export const api = {
   async fileLines(key: string, path: string): Promise<{ sha: string; lines: string[] | null }> {
     if (MOCK) return mockApi.fileLines(key, path);
     return request(`/prs/${encodeKey(key)}/file?path=${encodeURIComponent(path)}`);
+  },
+
+  /** Who last changed each line of `path` on one side, from a local clone (never GitHub). */
+  async blame(key: string, path: string, side: "new" | "old"): Promise<BlameResponse> {
+    if (MOCK) return mockApi.blame(key, path, side);
+    return request(`/prs/${encodeKey(key)}/blame?path=${encodeURIComponent(path)}&side=${side}`);
   },
 
   /** The lines revision `n` changed, keyed by the current revision's hunk ids. */

@@ -9,7 +9,7 @@ import { UiText } from "./UiText";
 
 /**
  * How the diff is drawn and what it lists, behind one button: the layout,
- * wrapping, folding skippable hunks, hiding read units and the GitHub thread
+ * wrapping, folding skippable hunks, line history on hover, hiding read units and the GitHub thread
  * filters. These are set
  * once and left; they do not need a place on screen while reading.
  */
@@ -21,6 +21,8 @@ export function ViewOptions({
   narrow,
   foldSkippable,
   onFoldSkippable,
+  blame,
+  onBlame,
   hideReviewed,
   onHideReviewed,
   threads,
@@ -39,6 +41,8 @@ export function ViewOptions({
   narrow?: boolean;
   foldSkippable: boolean;
   onFoldSkippable: (v: boolean) => void;
+  blame: boolean;
+  onBlame: (v: boolean) => void;
   hideReviewed: boolean;
   onHideReviewed: (v: boolean) => void;
   threads: RemoteThread[];
@@ -113,6 +117,14 @@ export function ViewOptions({
             label="Fold skippable hunks"
             kbd="Z"
             hint="Hunks the analysis says you can skip; off, they show muted"
+          />
+          <Check
+            testId="toggle-blame"
+            checked={blame}
+            onChange={onBlame}
+            label="Line history on hover"
+            kbd="B"
+            hint="Who last changed the line under the pointer, from your local clone"
           />
           <Check
             testId="hide-reviewed-units"

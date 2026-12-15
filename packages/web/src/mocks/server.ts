@@ -6,6 +6,7 @@ import { isFileComment, isGeneratedUnit, isRemovedUnit } from "../api/types";
 import { skippedHunkIds, unowedHunkIds } from "../lib/diffModel";
 import type {
   AgentSelection,
+  BlameResponse,
   Reviewer,
   ReviewerCandidate,
   AgentsInfo,
@@ -1564,6 +1565,29 @@ export const mockApi = {
     const end = Math.max(0, ...file.hunks.map((h) => h.newStart + h.newLines - 1));
     const lines = Array.from({ length: end + 30 }, (_, i) => `  // ${path.split("/").pop()} line ${i + 1}`);
     return { sha: "mock", lines };
+  },
+
+  /**
+   * Blame from a fixed handful of commits: every fourth line is the PR's
+   * own, the rest spread over three older ones. A path with "nolocal" in it
+   * answers as a PR with no local clone.
+   */
+  async blame(key: string, path: string, side: "new" | "old"): Promise<BlameResponse> {
+    await delay(120);
+    if (path.includes("nolocal")) return { available: false, reason: "no_local_repo" };
+    const file = details[key]?.files.files.find((f) => f.path === path);
+    if (!file) return { available: false, reason: "no_file" };
+    const end = Math.max(0, ...file.hunks.map((h) => (side === "new" ? h.newStart + h.newLines : h.oldStart + h.oldLines))) + 30;
+    const day = 86400;
+    const now = Math.floor(Date.now() / 1000);
+    const commits = [
+      { sha: "4f1c2e9a7b3d5e6f8091a2b3c4d5e6f708192a3b", author: "Ada Byron", time: now - 2 * day, summary: "Charge through the ledger first", inPr: true },
+      { sha: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a291807", author: "Grace Hopper", time: now - 95 * day, summary: "Retry declined charges with backoff (#118)", inPr: false },
+      { sha: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", author: "Edsger Dijkstra", time: now - 400 * day, summary: "Split billing out of the checkout module", inPr: false },
+      { sha: "0f9e8d7c6b5a49382716a5b4c3d2e1f0a9b8c7d6", author: "Barbara Liskov", time: now - 900 * day, summary: "Initial import", inPr: false },
+    ];
+    const lines = Array.from({ length: end }, (_, i) => (side === "new" && i % 4 === 1 ? 0 : 1 + (i % 3)));
+    return { available: true, sha: side === "new" ? "mock-head-sha" : "mock-base-sha", side, path, lines, commits };
   },
 
   /**

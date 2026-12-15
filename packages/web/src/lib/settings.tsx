@@ -59,6 +59,8 @@ export interface Settings {
   autoCollapseViewedHunks: boolean;
   /** Hunks the analysis marks skippable open folded shut. */
   foldSkippableHunks: boolean;
+  /** Hovering a diff line shows who last changed it, from the local clone; `B` flips it. */
+  diffBlame: boolean;
   /** The PR's own description opens the overview, before Purview's sections, instead of after them. */
   descriptionFirst: boolean;
   /** Where it lands shows each file's and folder's lines added and removed. */
@@ -145,6 +147,7 @@ export const DEFAULT_SETTINGS: Settings = {
   diffWrap: true,
   autoCollapseViewedHunks: true,
   foldSkippableHunks: false,
+  diffBlame: false,
   copyBundleMode: "copy",
   descriptionFirst: false,
   landsLineCounts: false,
@@ -208,6 +211,7 @@ function pickValid(raw: Record<string, unknown> | Partial<Settings>): Partial<Se
     out.autoCollapseViewedHunks = r.autoCollapseViewedHunks;
   }
   if (typeof r.foldSkippableHunks === "boolean") out.foldSkippableHunks = r.foldSkippableHunks;
+  if (typeof r.diffBlame === "boolean") out.diffBlame = r.diffBlame;
   if (typeof r.descriptionFirst === "boolean") out.descriptionFirst = r.descriptionFirst;
   if (typeof r.landsLineCounts === "boolean") out.landsLineCounts = r.landsLineCounts;
   if (r.copyBundleMode === "copy" || r.copyBundleMode === "archive") out.copyBundleMode = r.copyBundleMode;

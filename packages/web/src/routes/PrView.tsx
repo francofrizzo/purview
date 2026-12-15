@@ -1212,6 +1212,10 @@ export function PrView() {
         // next to z for one hunk's moved-code folds.
         e.preventDefault();
         updateSettings({ foldSkippableHunks: !settings.foldSkippableHunks });
+      } else if (e.key === "B") {
+        // Shift+b: line history on hover, on or off; plain b is the sidebar.
+        e.preventDefault();
+        updateSettings({ diffBlame: !settings.diffBlame });
       } else if (e.key === "a") {
         // Flip who new comments are for: GitHub review or notes for an agent.
         e.preventDefault();
@@ -1264,6 +1268,7 @@ export function PrView() {
     overview,
     commentTarget,
     settings.foldSkippableHunks,
+    settings.diffBlame,
     updateSettings,
     setArchived,
     prKey,
@@ -2126,6 +2131,8 @@ export function PrView() {
             narrow={narrow}
             foldSkippable={settings.foldSkippableHunks}
             onFoldSkippable={(v) => updateSettings({ foldSkippableHunks: v })}
+            blame={settings.diffBlame}
+            onBlame={(v) => updateSettings({ diffBlame: v })}
             hideReviewed={settings.hideReviewedUnits}
             onHideReviewed={(v) => updateSettings({ hideReviewedUnits: v })}
             threads={remoteThreads ?? []}
@@ -2722,6 +2729,7 @@ export function PrView() {
             rows={[
               [["d"], viewMode === "split" ? "unified diff" : "split diff"],
               [["w"], wrap ? "stop wrapping" : "wrap long lines"],
+              [["B"], settings.diffBlame ? "hide line history" : "line history on hover"],
               [["s"], "overview"],
               [["g"], "guide"],
               [["f"], "files"],

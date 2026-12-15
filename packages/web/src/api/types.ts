@@ -1680,3 +1680,31 @@ export interface AmpStatus {
   sent?: number;
   error?: string;
 }
+
+/** One commit a file's lines are blamed on (`GET /prs/:key/blame`). */
+export interface BlameCommit {
+  sha: string;
+  author: string;
+  /** author time, unix seconds */
+  time: number;
+  /** the commit's subject line */
+  summary: string;
+  /** one of this PR's own commits */
+  inPr: boolean;
+}
+
+/**
+ * Who last changed each line of one side of a file, from a local clone:
+ * `new` at the head, `old` at the merge base. `lines[n - 1]` indexes
+ * `commits` for line n. Without a clone holding the commit, `available: false`.
+ */
+export type BlameResponse =
+  | {
+      available: true;
+      sha: string;
+      side: "new" | "old";
+      path: string;
+      lines: (number | null)[];
+      commits: BlameCommit[];
+    }
+  | { available: false; reason: "no_local_repo" | "commit_missing" | "no_file" };

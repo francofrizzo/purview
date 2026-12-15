@@ -9,6 +9,7 @@ app, not for git: say what changed in the review, not which file moved.
 
 - **Single-PR removal.** "remove from Purview…" at the bottom of a PR's ⋯ menu deletes everything Purview keeps for that PR. A watched repo may bring it back; "archive instead" in the confirm keeps it out.
 - **Pickup status on notes for agents.** A note's card in the comments panel says when no agent has picked it up yet, or that you edited it since one did.
+- **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it and when. It reads the repo's Local checkout, set in the repo's settings.
 
 ## 2026.12.15.1
 

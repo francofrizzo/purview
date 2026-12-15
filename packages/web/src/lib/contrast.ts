@@ -195,6 +195,14 @@ export function contrastSurfaces(syntax: SyntaxColors = {}): Surface[] {
     s("heart-mark", "Diff rows", "heart mark on heart-soft", "heart", 3.0, ["bg", "heart-soft"], "♥ heart"),
     s("comment-marker-add", "Diff rows", "comment marker (accent on add-bg)", "accent", 3.0, ["bg", "add-bg"], "● 3"),
     s("comment-marker-del", "Diff rows", "comment marker (accent on del-bg)", "accent", 3.0, ["bg", "del-bg"], "● 3"),
+    // Line history on hover (LineBlame): faint at rest, muted under the pointer.
+    ...[["bg"], ["bg", "add-bg"], ["bg", "del-bg"]].flatMap((layers) => {
+      const on = layers[layers.length - 1];
+      return [
+        s(`line-blame-${on}`, "Diff rows", `line history annotation on ${on === "bg" ? "a context row" : on}`, "fg-faint", 2.4, layers, "Grace Hopper, 3 months ago · Retry declined charges"),
+        s(`line-blame-hover-${on}`, "Diff rows", `line history annotation under the pointer on ${on === "bg" ? "a context row" : on}`, "fg-muted", 3.2, layers, "this PR · Charge through the ledger first"),
+      ];
+    }),
 
     s("code-span", "Code and prose", "code span (fg on bg-inset)", "fg", 4.5, ["bg-raised", "bg-inset"], "charge()", { kind: "chip" }),
     s("code-span-muted", "Code and prose", "code span in muted prose", "fg-muted", 3.2, ["bg-raised", "bg-inset"], "src/billing/ledger.ts", { kind: "chip" }),

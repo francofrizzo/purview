@@ -48,6 +48,12 @@ describe("parseSettings", () => {
     expect(out.useCodeFontForUi).toBe(DEFAULT_SETTINGS.useCodeFontForUi);
   });
 
+  it("keeps line history on hover off unless a boolean turns it on", () => {
+    expect(DEFAULT_SETTINGS.diffBlame).toBe(false);
+    expect(parseSettings({ diffBlame: true }).diffBlame).toBe(true);
+    expect(parseSettings({ diffBlame: "yes" }).diffBlame).toBe(false);
+  });
+
   it("clamps and rounds the code font size", () => {
     expect(parseSettings({ codeFontSize: 2 }).codeFontSize).toBe(11);
     expect(parseSettings({ codeFontSize: 99 }).codeFontSize).toBe(16);

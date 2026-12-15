@@ -554,6 +554,25 @@
     box-shadow: 0 1.5px 0 0 var(--accent);
   }
 
+  /* Line history on hover (LineBlame): one annotation over the hovered row's
+     end, drawn outside the virtualized rows so none of them changes height. */
+  .line-blame {
+    font-family: var(--font-ui);
+    font-size: calc(var(--code-font-size) - 1px);
+    font-style: italic;
+    color: var(--fg-faint);
+    white-space: nowrap;
+    padding-right: 4px;
+    cursor: pointer;
+  }
+  .line-blame:hover,
+  .line-blame[aria-expanded="true"] {
+    color: var(--fg-muted);
+  }
+  .line-blame[data-unavailable="true"] {
+    cursor: default;
+  }
+
   /* --- search marks ---
      Backgrounds only, so shiki's token colors and the word-diff split both
      survive underneath; the active hit adds a ring so it still reads as the
