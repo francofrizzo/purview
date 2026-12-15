@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import path from "node:path";
 import { cachedThreads, cachedCi } from "./review-cache.js";
 import { Command } from "commander";
 import {
@@ -9,36 +7,34 @@ import {
   parsePrUrl,
   parseRepoKey,
   prCheckoutPath,
-  prDir,
   keyToString,
   repoKeyToString,
   type PrKey,
 } from "./paths.js";
-import {
-  discardRevision,
-  initPr,
-  refreshPr,
-  setAnalysis,
-  setShape,
-  setHunkViewed,
-  setUnits,
-  setRevisionSummary,
-  setUnitViewed,
-  remainingWorkFor,
-  syncPr,
-  truncateFindings,
-} from "./service.js";
-import { loadState, prExists, readFilesJson, readMeta, readMigrationReport, listPrs } from "./store.js";
+import { discardRevision, initPr, refreshPr, syncPr } from "./service.js";
+import { loadState, prExists, listPrs } from "./store.js";
 import { migrateStateDirOnStartup } from "./state-dir.js";
-import { visibleDescription } from "./github.js";
-import { formatReport } from "./report.js";
-import { renderTriage } from "./triage.js";
-import { allSelectedHunks, renderShowHunk, selectHunks } from "./hunk-select.js";
-import { renameOnlyHunks } from "./rename-only.js";
-import { renderChanges } from "./changes.js";
-import { showInlineLimit } from "./inline-limit.js";
-import { formatRemaining, needsClassification, renderUnits, type UnitPatchRequest } from "./unit-patch.js";
-import { hunkIdsOf } from "./units.js";
+import {
+  CommandError,
+  baseFileOutput,
+  changesOutput,
+  descriptionOutput,
+  discardText,
+  historyOutput,
+  initText,
+  markViewedOutput,
+  reportText,
+  setAnalysisOutput,
+  setRevisionSummaryOutput,
+  setShapeOutput,
+  setUnitsOutput,
+  showOutput,
+  triageOutput,
+  unitsOutput,
+  unknownSelectorsLine,
+  unknownUnitsLine,
+  refreshText,
+} from "./cli-output.js";
 import {
   callServer,
   commentLocation,
@@ -67,46 +63,6 @@ migrateStateDirOnStartup({
  */
 function selfCliCommand(): string {
   return process.env.PURVIEW_CLI_SELF || `${process.execPath} ${process.argv[1]}`;
-}
-
-function resolveRevision(state: { currentRevision: number }, rev?: string): number {
-  if (rev === undefined) return state.currentRevision;
-  const n = Number(rev);
-  if (!Number.isInteger(n)) throw new Error(`Invalid --rev "${rev}"`);
-  return n;
-}
-
-/**
- * Print `body`, or — above `showInlineLimit()`, unless `inline` — write it to
- * the PR's scratch dir and print `summary` plus the path to Read instead.
- */
-function printOrSpill(
-  key: PrKey,
-  body: string,
-  opts: { summary: string; name: string; inline?: boolean; toc?: string[] },
-): void {
-  if (opts.inline || body.length <= showInlineLimit()) {
-    process.stdout.write(body);
-    return;
-  }
-  const dir = path.join(prDir(key), "scratch");
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${opts.name}-${Date.now()}.txt`);
-  fs.writeFileSync(file, body, "utf8");
-  console.log(`${opts.summary}, ${Math.round(body.length / 1024)} KB: too large to print inline.`);
-  console.log(`Written to ${file}`);
-  if (opts.toc && opts.toc.length > 0) {
-    console.log("Contents (line ranges in that file; read just the ranges you need):");
-    for (const line of opts.toc) console.log(`  ${line}`);
-  } else {
-    console.log("Read that file with your file-reading tool (by line range if it is very long).");
-  }
-  console.log("Cite source lines from its gutter (old new │), never the file's own line numbers.");
-}
-
-/** `L<from>-<to>` plus the line count, as a table-of-contents cell. */
-function range(from: number, to: number): string {
-  return `L${from}-${to} (${to - from + 1} lines)`;
 }
 
 function readJsonFile(file: string): unknown {
@@ -143,15 +99,7 @@ program
   .description("fetch PR meta + diff via gh and create local state")
   .action((url: string) => {
     const key = parsePrUrl(url);
-    const res = initPr(key);
-    console.log(
-      `${res.created ? "Initialized" : "Already initialized"} ${keyToString(key)}`,
-    );
-    console.log(`State dir: ${prDir(key)}`);
-    console.log(`Current revision: ${res.revision}`);
-    console.log(
-      `${res.state.files.length} files, ${Object.keys(res.state.hunks).length} hunks`,
-    );
+    process.stdout.write(initText(initPr(key)));
   });
 
 program
@@ -160,20 +108,7 @@ program
   .description("fetch the latest diff and migrate state onto it")
   .action((keyArg: string) => {
     const key = requireExistingKey(keyArg);
-    const res = refreshPr(key);
-    if (!res.added) {
-      console.log(
-        res.advanced
-          ? `New commits with the same diff; revision ${res.revision} moved to them.`
-          : `No change; still at revision ${res.revision}.`,
-      );
-      return;
-    }
-    console.log(
-      `Added revision ${res.revision}${res.baseOnly ? " (base moved only)" : ""}.`,
-    );
-    console.log("");
-    console.log(formatReport(res.state, res.report));
+    process.stdout.write(refreshText(refreshPr(key)));
   });
 
 program
@@ -187,12 +122,7 @@ program
     const key = requireExistingKey(keyArg);
     const revision = Number(revArg);
     if (!Number.isInteger(revision)) throw new Error(`Invalid revision "${revArg}"`);
-    const res = discardRevision(key, revision);
-    console.log(`Discarded revision ${res.discarded}; back at revision ${res.revision}.`);
-    console.log(
-      `Revision ${res.discarded}'s number is not reused: the next refresh adds revision ` +
-        `${res.discarded + 1}, migrated from revision ${res.revision}.`,
-    );
+    process.stdout.write(discardText(discardRevision(key, revision)));
   });
 
 /*
@@ -269,14 +199,11 @@ program
   .description("print migration report and per-unit progress")
   .action((keyArg: string, opts: { json?: boolean }) => {
     const key = requireExistingKey(keyArg);
-    const state = loadState(key);
     if (opts.json) {
-      console.log(JSON.stringify(state, null, 2));
+      console.log(JSON.stringify(loadState(key), null, 2));
       return;
     }
-    console.log(
-      formatReport(state, readMigrationReport(key, state.currentRevision)),
-    );
+    process.stdout.write(reportText(key));
   });
 
 program
@@ -286,12 +213,7 @@ program
   .description("one-turn overview of a revision's files/hunks (path, hunk ids, headers, sizes, hints)")
   .action((keyArg: string, opts: { rev?: string }) => {
     const key = requireExistingKey(keyArg);
-    const state = loadState(key);
-    const revision = resolveRevision(state, opts.rev);
-    const filesJson = readFilesJson(key, revision);
-    process.stdout.write(
-      renderTriage(filesJson, { cliCommand: selfCliCommand(), key: keyToString(key) }),
-    );
+    process.stdout.write(triageOutput(key, { rev: opts.rev, cliCommand: selfCliCommand() }).text);
   });
 
 program
@@ -313,67 +235,10 @@ program
       opts: { rev?: string; all?: boolean; inline?: boolean; needs?: boolean },
     ) => {
     const key = requireExistingKey(keyArg);
-    const state = loadState(key);
-    const revision = resolveRevision(state, opts.rev);
-    const filesJson = readFilesJson(key, revision);
-
-    if (!opts.all && !opts.needs && selectors.length === 0) {
-      throw new Error("Pass at least one selector, --needs, or --all to print every hunk.");
-    }
-    if ((opts.needs || selectors.some((s) => s.startsWith("unit:"))) && revision !== state.currentRevision) {
-      throw new Error("--needs and unit:<id> read the current revision's state; drop --rev.");
-    }
-
-    // unit:<id> and --needs expand to plain hunk ids before selection.
-    const unknownUnits: string[] = [];
-    const expanded = selectors.flatMap((sel) => {
-      if (!sel.startsWith("unit:")) return [sel];
-      const unit = state.units.find((u) => u.id === sel.slice("unit:".length));
-      if (!unit) {
-        unknownUnits.push(sel);
-        return [];
-      }
-      return hunkIdsOf(unit);
-    });
-    if (opts.needs) expanded.push(...needsClassification(state).map((h) => h.id));
-
-    const { hunks, unknown } = opts.all
-      ? { hunks: allSelectedHunks(filesJson), unknown: [] as string[] }
-      : selectHunks(filesJson, expanded);
-    const renames = renameOnlyHunks(filesJson.files);
-    unknown.push(...unknownUnits);
-
-    const files = new Set(hunks.map((sh) => sh.file.path));
-    const summary =
-      hunks.length === 0 && opts.needs && expanded.length === 0
-        ? "-- 0 hunks: nothing needs classification"
-        : `-- ${hunks.length} hunks, ${files.size} files`;
-    // The body and a per-file table of contents (1-based line ranges), so a
-    // spilled result can be Read in pieces instead of paged blindly.
-    const toc: string[] = [];
-    let body = "";
-    let line = 1;
-    let group: { path: string; from: number; ids: string[] } | undefined;
-    const closeGroup = () => {
-      if (group) toc.push(`${range(group.from, line - 1)}  ${group.path}  ${group.ids.join(" ")}`);
-    };
-    for (const sh of hunks) {
-      if (group?.path !== sh.file.path) {
-        closeGroup();
-        group = { path: sh.file.path, from: line, ids: [] };
-      }
-      const text = renderShowHunk(sh, renames);
-      group.ids.push(`${sh.hunk.id.slice(0, 8)}@L${line}`);
-      body += text;
-      line += text.split("\n").length - 1;
-    }
-    closeGroup();
-    body += summary + "\n";
-
-    printOrSpill(key, body, { summary, name: "show", inline: opts.inline, toc });
-
-    if (unknown.length > 0) {
-      console.error(`error: unknown selector(s): ${unknown.join(", ")}`);
+    const out = showOutput(key, { selectors, ...opts });
+    process.stdout.write(out.text);
+    if (out.unknown.length > 0) {
+      console.error(unknownSelectorsLine(out.unknown));
       process.exitCode = 1;
     }
   });
@@ -388,31 +253,12 @@ program
   )
   .action((keyArg: string, opts: { rev?: string; inline?: boolean }) => {
     const key = requireExistingKey(keyArg);
-    const state = loadState(key);
-    const revision = resolveRevision(state, opts.rev);
-    const report = readMigrationReport(key, revision);
-    const filesOf = (rev: number | undefined) => {
-      if (rev === undefined) return undefined;
-      try {
-        return readFilesJson(key, rev).files;
-      } catch {
-        return undefined;
-      }
-    };
-    const { body, summary, toc } = renderChanges({
-      state,
-      report,
-      revision,
-      previousFiles: filesOf(report?.previousRevision),
-      currentFiles: filesOf(revision),
+    const out = changesOutput(key, {
+      rev: opts.rev,
+      inline: opts.inline,
       showCommand: `${selfCliCommand()} show ${keyToString(key)}`,
     });
-    printOrSpill(key, body, {
-      summary,
-      name: "changes",
-      inline: opts.inline,
-      toc: toc.map((t) => `${range(t.from, t.to)}  ${t.label}`),
-    });
+    process.stdout.write(out.text);
   });
 
 /** Exit with a message on stderr (no `error:` prefix — the text is the answer). */
@@ -425,22 +271,6 @@ class CliExit extends Error {
   }
 }
 
-function gitIn(dir: string, args: string[]): Buffer {
-  return execFileSync("git", ["-C", dir, ...args], {
-    stdio: ["ignore", "pipe", "pipe"],
-    maxBuffer: 256 * 1024 * 1024,
-  });
-}
-
-function gitOk(dir: string, args: string[]): boolean {
-  try {
-    gitIn(dir, args);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 program
   .command("base-file")
   .argument("<key>")
@@ -449,39 +279,7 @@ program
   .description("print a file as it was before the PR (at the revision's merge base)")
   .action((keyArg: string, filePath: string, opts: { rev?: string }) => {
     const key = requireExistingKey(keyArg);
-    const state = loadState(key);
-    const revision = resolveRevision(state, opts.rev);
-    const info = state.revisions.find((r) => r.revision === revision);
-    let files: ReturnType<typeof readFilesJson> | undefined;
-    try {
-      files = readFilesJson(key, revision);
-    } catch {
-      files = undefined;
-    }
-    const baseSha = info?.mergeBase || info?.baseSha || files?.mergeBase || files?.baseSha;
-    if (!baseSha) throw new Error(`Revision ${revision} of ${keyToString(key)} has no base commit recorded.`);
-
-    const dir = prCheckoutPath(key);
-    if (!fs.existsSync(dir)) {
-      throw new Error(
-        `No managed checkout for ${keyToString(key)} at ${dir}. It is created when an analysis ` +
-          "or chat runs with a configured local repository (and managedCheckouts on).",
-      );
-    }
-    if (!gitOk(dir, ["cat-file", "-e", `${baseSha}^{commit}`])) {
-      throw new Error(`Base commit ${baseSha.slice(0, 12)} is not available in ${dir}.`);
-    }
-
-    // A renamed file is asked for by its new path most of the time; at base
-    // it lived at its old path.
-    const cleaned = filePath.replace(/^\.\//, "");
-    const renamed = files?.files.find((f) => f.path === cleaned && f.oldPath && f.oldPath !== f.path);
-    const basePath = renamed?.oldPath ?? cleaned;
-
-    if (!gitOk(dir, ["cat-file", "-e", `${baseSha}:${basePath}`])) {
-      throw new CliExit(`${basePath}: not present at base (added by this PR)`);
-    }
-    process.stdout.write(gitIn(dir, ["show", `${baseSha}:${basePath}`]));
+    process.stdout.write(baseFileOutput(key, filePath, opts).content);
   });
 
 program
@@ -493,13 +291,7 @@ program
   )
   .action((keyArg: string) => {
     const key = requireExistingKey(keyArg);
-    const meta = readMeta(key);
-    const head = `${meta.title ?? keyToString(key)}${meta.author ? ` — by ${meta.author}` : ""}`;
-    const body =
-      meta.body === undefined
-        ? "(description not fetched yet — it is recorded on the next refresh)"
-        : visibleDescription(meta.body) || "(no description)";
-    process.stdout.write(`${head}\n\n${body}\n`);
+    process.stdout.write(descriptionOutput(key).text);
   });
 
 program
@@ -514,37 +306,7 @@ program
   )
   .action((keyArg: string, filePath: string, opts: { lines?: string; limit?: string }) => {
     const key = requireExistingKey(keyArg);
-    const dir = prCheckoutPath(key);
-    if (!fs.existsSync(dir)) {
-      throw new Error(
-        `No managed checkout for ${keyToString(key)} at ${dir}. It is created when an analysis ` +
-          "or chat runs with a configured local repository (and managedCheckouts on).",
-      );
-    }
-    const cleaned = filePath.replace(/^\.\//, "");
-    let args: string[];
-    if (opts.lines !== undefined) {
-      const m = /^(\d+)(?:-(\d+))?$/.exec(opts.lines.trim());
-      const from = Number(m?.[1]);
-      const to = Number(m?.[2] ?? m?.[1]);
-      if (!m || from < 1 || to < from) {
-        throw new CliExit(`--lines takes a line or a range like 40-60, got "${opts.lines}"`);
-      }
-      args = ["blame", "--date=short", "-L", `${from},${to}`, "HEAD", "--", cleaned];
-    } else {
-      const limit = opts.limit === undefined ? 20 : Number(opts.limit);
-      if (!Number.isInteger(limit) || limit < 1) {
-        throw new CliExit(`--limit takes a positive whole number, got "${opts.limit}"`);
-      }
-      // --follow: a file this PR (or an earlier commit) renamed keeps its past.
-      args = ["log", `-n${limit}`, "--date=short", "--format=%h %ad %an  %s", "--follow", "HEAD", "--", cleaned];
-    }
-    try {
-      process.stdout.write(gitIn(dir, args));
-    } catch (err) {
-      const stderr = (err as { stderr?: Buffer }).stderr?.toString().trim();
-      throw new CliExit(`${cleaned}: ${stderr || (err as Error).message}`);
-    }
+    process.stdout.write(historyOutput(key, filePath, opts));
   });
 
 /**
@@ -566,17 +328,7 @@ program
   .description("replace the analysis for the current revision")
   .action((keyArg: string, opts: { file: string }) => {
     const key = requireExistingKey(keyArg);
-    const { payload, warnings } = truncateFindings(readJsonFile(opts.file));
-    const { state, coverage } = setAnalysis(key, payload, { checkout: quoteCheckout(key) });
-    for (const w of warnings) console.log(w);
-    console.log(
-      `Analysis set for revision ${state.currentRevision}: ` +
-        `${state.units.length} units covering ${coverage.covered.length} hunks` +
-        (state.unassignedHunkIds.length > 0
-          ? `, ${state.unassignedHunkIds.length} explicitly unassigned`
-          : ""),
-    );
-    console.log(formatRemaining(remainingWorkFor(key)));
+    process.stdout.write(setAnalysisOutput(key, readJsonFile(opts.file), { checkout: quoteCheckout(key) }).text);
   });
 
 program
@@ -588,16 +340,7 @@ program
   )
   .action((keyArg: string, opts: { file: string }) => {
     const key = requireExistingKey(keyArg);
-    const state = setShape(key, readJsonFile(opts.file), undefined, { checkout: quoteCheckout(key) });
-    const parts = [
-      state.fileNotes ? `${Object.keys(state.fileNotes).length} file notes` : "no file notes",
-      state.concepts ? `${state.concepts.length} concepts` : "no concepts",
-      state.behaviorChanges ? `${state.behaviorChanges.length} behavior changes` : "no behavior changes",
-      ...(state.architecture
-        ? [`architecture: ${state.architecture.deviations.length} deviations, ${state.architecture.decisions.length} decisions`]
-        : []),
-    ];
-    console.log(`Shape for revision ${state.currentRevision}: ${parts.join(", ")}`);
+    process.stdout.write(setShapeOutput(key, readJsonFile(opts.file), { checkout: quoteCheckout(key) }).text);
   });
 
 program
@@ -615,17 +358,10 @@ program
     const unitId = opts.id ?? (raw.id as string | undefined);
     if (!unitId)
       throw new Error("Unit id missing: pass --id or include `id` in the JSON");
-    // setUnit validates strictly against the full schema for a brand-new
-    // unit id, and as a partial patch when the unit id already exists.
-    const { payload, warnings } = truncateFindings(raw, unitId);
-    const res = setUnits(key, [{ unitId, payload, note: opts.note ?? (raw.note as string | undefined) }]);
-    for (const w of [...warnings, ...res.warnings]) console.log(w);
-    const unit = res.state.units.find((u) => u.id === unitId)!;
-    console.log(
-      `Unit ${unit.id} saved: [${unit.attention}/${unit.kind}] ${unit.title} ` +
-        `(${unit.hunks.length} hunks)`,
-    );
-    console.log(formatRemaining(remainingWorkFor(key)));
+    // A batch of one: validated strictly against the full schema for a
+    // brand-new unit id, and as a partial patch when the unit id already exists.
+    const entry = { ...raw, id: unitId, ...(opts.note !== undefined ? { note: opts.note } : {}) };
+    process.stdout.write(setUnitsOutput(key, { units: [entry] }).text);
   });
 
 program
@@ -637,26 +373,7 @@ program
   )
   .action((keyArg: string, opts: { file: string }) => {
     const key = requireExistingKey(keyArg);
-    const raw = readJsonFile(opts.file) as { units?: unknown };
-    if (!raw || typeof raw !== "object" || !Array.isArray(raw.units)) {
-      throw new Error('Expected {"units": [ {"id": "<unitId>", ...patch}, ... ]}');
-    }
-    const warnings: string[] = [];
-    const requests: UnitPatchRequest[] = raw.units.map((entry, i) => {
-      const e = (entry ?? {}) as Record<string, unknown>;
-      if (typeof e.id !== "string" || !e.id) throw new Error(`units[${i}] has no "id"; nothing was written`);
-      const fixed = truncateFindings(e, e.id);
-      warnings.push(...fixed.warnings);
-      return { unitId: e.id, payload: fixed.payload, note: typeof e.note === "string" ? e.note : undefined };
-    });
-    if (requests.length === 0) throw new Error('"units" is empty; nothing to write');
-    const res = setUnits(key, requests);
-    for (const w of [...warnings, ...res.warnings]) console.log(w);
-    for (const id of res.unitIds) {
-      const unit = res.state.units.find((u) => u.id === id)!;
-      console.log(`Unit ${unit.id} saved: [${unit.attention}/${unit.kind}] ${unit.title} (${unit.hunks.length} hunks)`);
-    }
-    console.log(formatRemaining(remainingWorkFor(key)));
+    process.stdout.write(setUnitsOutput(key, readJsonFile(opts.file) as { units?: unknown }).text);
   });
 
 program
@@ -674,10 +391,7 @@ program
       throw new Error("Pass exactly one of --text <text> or --file <json>");
     }
     const text = opts.text ?? (readJsonFile(opts.file!) as { text?: unknown })?.text;
-    const rev = opts.rev === undefined ? undefined : resolveRevision(loadState(key), opts.rev);
-    const res = setRevisionSummary(key, text, rev);
-    for (const w of res.warnings) console.log(w);
-    console.log(`Revision ${res.revision} summary saved: ${res.text}`);
+    process.stdout.write(setRevisionSummaryOutput(key, text, opts.rev).output);
   });
 
 program
@@ -687,11 +401,10 @@ program
   .description("compact unit listing: id, attention/kind, title, hunk ids by file (short ids), findings; husks marked ~")
   .action((keyArg: string, unitIds: string[]) => {
     const key = requireExistingKey(keyArg);
-    const state = loadState(key);
-    const { text, unknown } = renderUnits(state, unitIds);
+    const { text, unknown } = unitsOutput(key, unitIds);
     process.stdout.write(text);
     if (unknown.length > 0) {
-      console.error(`error: unknown unit(s): ${unknown.join(", ")}`);
+      console.error(unknownUnitsLine(unknown));
       process.exitCode = 1;
     }
   });
@@ -704,28 +417,7 @@ program
   .description("mark a hunk or a whole unit viewed")
   .action((keyArg: string, target: string, opts: { unview?: boolean }) => {
     const key = requireExistingKey(keyArg);
-    const viewed = !opts.unview;
-    if (target.startsWith("unit:")) {
-      const unitId = target.slice("unit:".length);
-      const state = setUnitViewed(key, unitId, viewed);
-      const unit = state.units.find((u) => u.id === unitId)!;
-      console.log(
-        `Unit ${unitId}: ${unit.hunks.length} hunks marked ${viewed ? "viewed" : "unviewed"}.`,
-      );
-    } else {
-      const before = loadState(key);
-      if (!before.hunks[target]) {
-        throw new Error(
-          `Hunk ${target} is not part of revision ${before.currentRevision}; ` +
-            `nothing was recorded.`,
-        );
-      }
-      setHunkViewed(key, target, viewed);
-      console.log(`Hunk ${target} marked ${viewed ? "viewed" : "unviewed"}.`);
-    }
-    const state = loadState(key);
-    const done = Object.values(state.hunks).filter((h) => h.viewed).length;
-    console.log(`${done}/${Object.keys(state.hunks).length} hunks viewed.`);
+    process.stdout.write(markViewedOutput(key, [target], !opts.unview).text);
   });
 
 program
@@ -899,6 +591,10 @@ try {
   if (err instanceof CliExit) {
     console.error(err.message);
     process.exit(err.code);
+  }
+  if (err instanceof CommandError && err.plain) {
+    console.error(err.message);
+    process.exit(1);
   }
   console.error(`error: ${(err as Error).message}`);
   process.exit(1);
