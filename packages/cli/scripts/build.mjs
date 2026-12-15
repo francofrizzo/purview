@@ -4,7 +4,8 @@
 //   dist/server.js         - server+core, bundled+self-contained (ESM)
 //   dist/reviewer-state.js - the core CLI the skill shells out to, same deal
 //   dist/agent-skill/      - a copy of skills/purview
-//   dist/skill/            - a copy of skills/pr-review
+//   dist/skill/            - a copy of skills/pr-review (RUBRIC.md, WRITING.md: what the
+//                            analysis and chat prompts read)
 //   web-dist/               - a copy of packages/web/dist
 //
 // Bundles straight from TypeScript source (esbuild transpiles it, and

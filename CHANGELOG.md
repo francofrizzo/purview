@@ -13,6 +13,8 @@ app, not for git: say what changed in the review, not which file moved.
 - **Editing a unit's title and description.** The pencil at the bottom right of an open unit's brief lets you rewrite its title and description; Enter or ⌘↵ saves, Esc cancels.
 - **Skill install in Settings.** Install and Update in Settings → Coding agents put the Purview skill in Claude Code, Codex or ~/.agents. Each row says whether its copy is up to date, and the buttons work only on the Mac running Purview.
 - **Fix:** drafts that Codex or another agent leaves through the Purview skill carry that agent's name instead of Claude Code's.
+- **API routes for every reviewer-state command.** Scripts can read a PR's report, triage, hunks, units and changes from `/api/prs/<key>/…` and write its shape, units and revision summaries. Add `?format=text` to a read for exactly what the CLI prints.
+- **Renamed API routes.** Analysis routes now live under `/api/prs/<key>/analysis`, and agents leave drafts through `/api/prs/<key>/comments` with their `agent` id. The old paths still work and answer with a `Deprecation` header naming the new one.
 
 ## 2026.12.15.1
 

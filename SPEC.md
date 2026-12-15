@@ -8,7 +8,7 @@ A local-first PR code-review assistant. Two halves: a web app (diff viewer + Git
 packages/core     # schemas (zod), hunk identity, diff parsing, migration engine, state store. No I/O deps beyond node:fs.
 packages/server   # Hono localhost server. Serves web build, exposes REST over state files, shells out to `gh` for GitHub.
 packages/web      # React + Vite + TypeScript. Diff viewer UI. Talks only to packages/server REST API.
-skills/pr-review  # Claude skill (SKILL.md + reference docs). Reads/writes state files directly via CLI from core.
+skills/pr-review  # The analysis's rubric and writing guide (RUBRIC.md, WRITING.md), read by the analysis and chat prompts.
 ```
 
 `packages/core` also ships a small CLI (`reviewer-state`) used by the skill: `init`, `refresh`, `set-unit`, `report`, `sync`.
@@ -210,7 +210,35 @@ POST /api/prs/:key/review   {body}     # save the review body locally
 POST /api/prs/:key/review/submit       # {event, body?, confirm: true} -> submit on GitHub
 DELETE /api/prs/:key/review/pending    # discard the remote pending review, reset comments to draft
 GET  /api/prs/:key/staleness           # has the PR moved upstream since the last fetch?
+GET  /api/prs/:key/removal             # what deleting the PR would lose, and what blocks it
 ```
+
+What `reviewer-state` reads and writes, as routes (a read takes `?format=json|text`, json by
+default; `text` is byte for byte what the CLI prints, rendered by core's `cli-output.ts`):
+
+```
+GET   /api/prs/:key/report             # state (json) | `report`
+GET   /api/prs/:key/triage?rev=        # {revision, files} | `triage`
+GET   /api/prs/:key/hunks?select=a,b&rev=&all=1&needs=1&inline=1
+                                       # {revision, hunks, unknown} | `show`
+GET   /api/prs/:key/revisions/:n/changes?inline=1
+                                       # {revision, previousRevision, summary, count, units} | `changes`
+GET   /api/prs/:key/units?ids=a,b      # {units, unknown} | `units`
+GET   /api/prs/:key/description        # {title, author, body} | `description`
+GET   /api/prs/:key/history?path=&lines=&limit=
+                                       # {path, mode, text} | `history`; 409 without a managed checkout
+GET   /api/prs/:key/file?path=&side=base&rev=
+                                       # {sha, path, revision, lines} | the raw file (`base-file`)
+GET   /api/prs/:key/ci                 # `ci`
+PATCH /api/prs/:key/shape              # `set-shape`
+POST  /api/prs/:key/units {units, note?}   # `set-units`, all or nothing
+PUT   /api/prs/:key/revisions/:n/summary {text}   # `set-revision-summary`
+POST  /api/prs/:key/analysis/import    # a raw {summary, units} (`set-analysis`) or an export envelope
+```
+
+Writes answer `{…, text}` (`?format=text`: just the text). Unknown ids or selectors come back
+in `unknown` (json) or the `x-purview-unknown` header (text). Renamed routes keep their old path
+as an alias that answers `Deprecation: true` and a `Link` to the new one.
 
 ### Staleness check
 
@@ -371,9 +399,12 @@ it. When a checkout is used, chat runs take it as cwd with the state dir as an e
 ## Server REST — agent endpoints
 
 ```
-GET    /api/prs/:key/analysis-job          -> {job: JobRecord | null}
-POST   /api/prs/:key/analyze               -> {job}   409 if queued/running
-DELETE /api/prs/:key/analyze               -> {job}   409 if nothing in progress
+GET    /api/prs/:key/analysis              -> {job: JobRecord | null}   (was /analysis-job)
+POST   /api/prs/:key/analysis              -> {job}   409 if queued/running   (was POST /analyze)
+DELETE /api/prs/:key/analysis              -> {job}   409 if nothing in progress   (was DELETE /analyze)
+DELETE /api/prs/:key/analysis/pending      -> {ok}   (was /analysis-pending)
+POST   /api/prs/:key/analysis/shared       -> post the analysis on the PR   (was /analysis/share-to-pr)
+POST   /api/prs/:key/analysis/shared/import -> import it from the PR   (was /analysis/import-from-pr)
 POST   /api/prs/:key/repo-path {path}      -> {ok, path, warning?}   400 if dir missing
 GET    /api/prs/:key/chat                  -> {messages, sessionId, sessionHarness, busy,
                                               agent, configuredAgent, sessionAgent}
@@ -475,14 +506,13 @@ returns its comments to `draft`, so nothing the reader wrote is lost.
 - Themes (`src/lib/themes.ts`): one palette object per theme drives both shiki's syntax colors and the app-chrome CSS custom properties, which are derived from that palette (contrast-floored, so diff tints and chips stay legible on every theme). Ships the app's own dark/light pair (the default, following `prefers-color-scheme`), a handful of bundled editor themes, and hand-authored Monokai Pro palette approximations — the official Monokai Pro theme files are commercial and are not vendored.
 - Style: clean, dense, dark-mode-first. No component library bloat; Tailwind ok.
 
-## Skill (skills/pr-review/SKILL.md)
+## Analysis (skills/pr-review/RUBRIC.md, WRITING.md)
 
-Trigger: user asks to analyze/review a PR. Flow:
-1. `reviewer-state init <pr-url>` (or `refresh`).
-2. Read `revisions/<n>/diff.patch` + `files.json`. For large diffs: cheap pass (paths, stats) to bucket, deep-read only likely must-read.
-3. Produce analysis: overall summary (short, plain language) + ReviewUnits covering **every** hunk (spanning files where the change is one logical unit). Write via `reviewer-state set-unit` / `analysis-set` JSON.
-4. On refresh with existing analysis: only classify `new`/unassigned hunks, adjust affected units, never regenerate everything.
-5. Read `classification-corrected` events and honor them; `RUBRIC.md` in the skill dir holds category definitions + worked examples and is the file to iterate over time.
+The analysis runs on the agent harness's review tools (see "Claude integration"):
+1. Read the revision's diff and files. For large diffs: cheap pass (paths, stats) to bucket, deep-read only likely must-read.
+2. Produce analysis: overall summary (short, plain language) + ReviewUnits covering **every** hunk (spanning files where the change is one logical unit).
+3. On refresh with existing analysis: only classify `new`/unassigned hunks, adjust affected units, never regenerate everything.
+4. Honor `classification-corrected` events; `RUBRIC.md` holds category definitions + worked examples and is the file to iterate over time.
 
 Classification rubric (seed for RUBRIC.md): core-logic = behavior/domain decisions; connective-tissue = glue with logic (adapters, mappers, non-trivial plumbing); wiring = registrations, DI, exports, imports, config plumbing with no logic; ripple = mechanical fallout of a change (renames at call sites, signature threading); tests = tests/evals/fixtures; docs = docs/comments/README.
 Attention: must-read = wrong here breaks things or encodes decisions; skim = verify shape, don't trace; skip = mechanical, reviewed by construction. Risk flags override attention upward.

@@ -426,8 +426,7 @@ function progressOf(state: State) {
  * whose code the revision reworked, so their description went stale (see
  * core's `changedUnits`). On a baseOnly revision (base moved, head unchanged)
  * a fuzzy/renamed rework came from the base branch, not the PR author, so it
- * does not count on its own (`changesWorthRefreshing`; MIGRATION-NOTES treats
- * baseOnly revisions the same way).
+ * does not count on its own (`changesWorthRefreshing`).
  */
 export function refreshLeavesWork(
   key: PrKey,

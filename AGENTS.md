@@ -2,7 +2,8 @@
 
 Purview is a local PR review tool: a server (`packages/server`, Hono, `/api/*`),
 a web app (`packages/web`, React + Vite + Tailwind), shared state and CLI
-(`packages/core`, `reviewer-state`), and the analysis skill (`skills/pr-review`).
+(`packages/core`, `reviewer-state`), and the analysis's rubric and writing guide
+(`skills/pr-review`).
 
 ## Version and changelog
 

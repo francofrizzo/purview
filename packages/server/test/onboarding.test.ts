@@ -217,7 +217,7 @@ describe("rendering", () => {
     const lines = box.split("\n");
     expect(new Set(lines.map((l) => [...l].length)).size).toBe(1);
     expect(box).toContain("http://localhost:4779");
-    expect(box).toContain("pr-review skill");
+    expect(box).toContain("analysis and review chat are ready");
   });
 
   it("says so in the summary when claude is unavailable", () => {

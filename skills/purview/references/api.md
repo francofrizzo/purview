@@ -2,6 +2,8 @@
 
 Base: `http://localhost:${PURVIEW_PORT:-4779}/api`. Loopback requests need no token.
 JSON in, JSON out. `<key>` is `host/owner/repo/number` URL encoded (or an encoded PR URL).
+Older paths (`/analyze`, `/analysis-job`, `/agent/comments`, `/agent/drafts`…) still
+answer, with a `Deprecation` header naming the path below; use the paths below.
 
 ## Errors
 
@@ -79,13 +81,13 @@ counts say which comments went with it (pushed ones stay in the pending review o
 GitHub). 404 `not_found` when it is not tracked; 409 `pr_busy` while an analysis is
 queued or running or a chat reply is streaming. Loopback only.
 
-## `POST /prs/<key>/analyze`  body `{}` or `{ "fresh": true }`
+## `POST /prs/<key>/analysis`  body `{}` or `{ "fresh": true }`
 
 `{ job }`. Without `fresh` the run is incremental (keeps units, classifies new
 hunks). `fresh` discards the structure and starts over. 409 `analysis_in_progress`
 when one is already running.
 
-## `GET /prs/<key>/analysis-job`  ·  `DELETE /prs/<key>/analyze`
+## `GET /prs/<key>/analysis`  ·  `DELETE /prs/<key>/analysis`
 
 `{ job }` where job is
 
@@ -182,14 +184,15 @@ it was deleted. `purview notes <key> --peek` reads without marking.
 
 ## Comments and drafts for the coding agent
 
-These routes are yours; the plain `/comments` routes are not. Writes name you with
-`agent`, your own lowercase id (`claude-code`, `codex`, `amp`…; the examples below
+These are the `comments` routes used as yours: reads take `?view=agent`, and every
+write names you with `agent`; without it they act as the user and are not yours.
+`agent` is your own lowercase id (`claude-code`, `codex`, `amp`…; the examples below
 use `claude-code`, put yours); it becomes a new draft's `author: {agent}`
 and an edit's `lastEditedBy`. Any draft can be edited or deleted, the reader's too; the
 server refuses a comment that is pushed or submitted. Nothing here publishes: a draft
 waits in Purview until the user sends it.
 
-`GET /prs/<key>/agent/comments` returns `{comments: Comment[]}`, every local comment:
+`GET /prs/<key>/comments?view=agent` returns `{comments: Comment[]}`, every local comment:
 
 ```
 id, file, subjectType ("line" | "file"), line, side ("LEFT" | "RIGHT"), startLine?,
@@ -198,17 +201,17 @@ author (absent or "you": the reader; {agent}: an agent), inReplyTo?, revision,
 outdated?, createdAt, updatedAt?
 ```
 
-`GET /prs/<key>/agent/threads` returns Purview's cached GitHub threads, never fetched
+`GET /prs/<key>/threads?cached=1` returns Purview's cached GitHub threads, never fetched
 for you: `{fetchedAt, threads: [{id, path, line, side, startLine, resolved, outdated,
 comments: [{author, isMine, createdAt, body, truncated}]}], reviews?: [{author, state,
-submittedAt, body, truncated}]}`. `?only=mine|unresolved|all` and `?path=<file>` filter
+submittedAt, body, truncated}]}`. `&only=mine|unresolved|all` and `&path=<file>` filter
 threads; `reviews` comes only with neither. Bodies stop at 600 characters
 (`truncated`). Without a cache: `{threads: [], error: "no_threads_cache"}`.
 
-`POST /prs/<key>/agent/drafts` creates a draft, 201 `{comment}`:
+`POST /prs/<key>/comments` with your `agent` creates a draft, 201 `{comment}`:
 
 ```sh
-curl -s -X POST "$P/prs/$(key github.com/acme/billing/482)/agent/drafts" \
+curl -s -X POST "$P/prs/$(key github.com/acme/billing/482)/comments" \
   -H 'content-type: application/json' \
   -d '{"agent":"claude-code","file":"src/charge.ts","line":40,"body":"This retry can charge twice."}'
 ```
@@ -218,10 +221,10 @@ omitted; `LEFT` for removed lines), `startLine` for a range inside one hunk, or 
 `audience` is `github` or `agent` (omitted: the reader's switch). `inReplyTo` with a
 thread `id` makes a reply, always `github`, exempt from the diff check.
 
-`PATCH /prs/<key>/agent/drafts/<id>` with `{"agent":"claude-code","body":"…"}` changes
+`PATCH /prs/<key>/comments/<id>` with `{"agent":"claude-code","body":"…"}` changes
 the text of any draft; `"audience": "github" | "agent"` (with or without `body`) moves it
 between the reader's review and the notes for agents. Nothing else can change. The user
-can undo each change. Returns `{comment}`. `DELETE /prs/<key>/agent/drafts/<id>?agent=claude-code`
+can undo each change. Returns `{comment}`. `DELETE /prs/<key>/comments/<id>?agent=claude-code`
 (or `agent` in a JSON body) moves the draft to Purview's trash, where the user can
 restore it; returns `{ok, trashed}`.
 

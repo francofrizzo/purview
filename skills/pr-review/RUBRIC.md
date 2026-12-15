@@ -103,7 +103,7 @@ import path updates because a file moved.
 **Boundary**: if propagating the change requires the caller to *decide* what value to pass
 (not just forward an existing one), that call site's hunk is connective-tissue or
 core-logic instead — it's not mechanical anymore. Always name the driving unit in a ripple
-unit's summary (see SKILL.md step 4).
+unit's summary.
 
 ### tests
 
@@ -128,7 +128,7 @@ Docs, comments-only changes, README, CHANGELOG.
   they're still separate units unless trivially small (see below).
 
 Most generated files and lockfiles never reach you: Purview keeps them in its own
-`generated` unit (see SKILL.md). The two boundaries below are for the ones it did not
+`generated` unit. The two boundaries below are for the ones it did not
 recognize.
 
 **Boundary — generated files are data/skip, not docs, even if human-readable.** A
@@ -188,7 +188,7 @@ about whether the diff looks scary — a one-line change to a token expiry const
 
 ## Findings discipline
 
-Findings come out of the verification pass (SKILL.md step 5) and are the one place this
+Findings come out of the verification pass and are the one place this
 skill says something about the *code* rather than about how to read it. That is exactly
 why they are the easiest thing here to get wrong: the pull toward "while I'm in here, let
 me also mention…" is strong, and every sentence spent that way costs the reviewer trust in
@@ -260,8 +260,8 @@ restates what the reader assumed, and readers skip it. Its result shows in `atte
 *(Empty — populate as `classification-corrected` events accumulate.)*
 
 <!-- interactive-only:start -->
-When the skill reads `classification-corrected` events from `events.jsonl` (per SKILL.md
-step 6) and finds a pattern — the same kind of hunk gets corrected the same way more than
+When the skill reads `classification-corrected` events from `events.jsonl` and finds a
+pattern — the same kind of hunk gets corrected the same way more than
 once — add a worked example here, in this format:
 
 ```

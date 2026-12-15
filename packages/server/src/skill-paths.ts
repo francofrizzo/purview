@@ -4,14 +4,16 @@ import { fileURLToPath } from "node:url";
 import { stateRoot } from "@reviewer/core";
 
 /**
- * Where the skill and the `reviewer-state` CLI live. Split out of analysis.ts
+ * Where the analysis's rubric and writing guide (`skills/pr-review`:
+ * RUBRIC.md, WRITING.md, which the analysis and chat prompts read) and the
+ * `reviewer-state` CLI live. Split out of analysis.ts
  * so every prompt builder can resolve them without importing the analysis
  * runner (which imports the prompt builders in turn).
  *
  * Two layouts have to resolve from the same `import.meta.url`-relative logic:
  *  - dev / from-source: this module lives at
- *    `<repo>/packages/server/{src,dist}/skill-paths.{ts,js}`, and the skill +
- *    CLI live in the monorepo at `<repo>/skills/pr-review` and
+ *    `<repo>/packages/server/{src,dist}/skill-paths.{ts,js}`, and the rubric
+ *    + CLI live in the monorepo at `<repo>/skills/pr-review` and
  *    `<repo>/packages/core/dist/cli.js`.
  *  - packaged (`@francofrizzo/purview`, npm): esbuild bundles this module
  *    into a single `packages/cli/dist/server.js`, shipped with no monorepo

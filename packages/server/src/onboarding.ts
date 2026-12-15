@@ -281,7 +281,7 @@ export function renderSummary(
     `${p.bold("analysis")}  ${input.autoAnalyze ? "automatic on add" : "manual only"}`,
   ];
   if (input.agentReady) {
-    lines.push(p.dim("pr-review skill and review chat are ready"));
+    lines.push(p.dim("analysis and review chat are ready"));
   } else {
     lines.push(p.dim(`no ${getHarness().manifest.name}: analysis and chat are unavailable`));
   }

@@ -9,7 +9,8 @@ treated as a write-only projection.
 Two halves that couple through files on disk, not an API:
 
 - a **web app** (diff viewer + GitHub sync), and
-- a **Claude skill** (`skills/pr-review`) that produces the analysis.
+- an **analysis**, run by your coding agent on Purview's review tools and guided by the
+  rubric and writing guide in `skills/pr-review`.
 
 ## Prerequisites
 
@@ -131,22 +132,18 @@ shell-only — the static app (JS/CSS/icons) is precached and loads without a ne
 `/api/*` calls (PR data, chat, SSE) still require the local server to be running; the service
 worker never caches or intercepts them.
 
-## The skill
+## The analysis
 
-`skills/pr-review` turns a PR into the analysis the UI renders. Point Claude at a PR
-("analyze this PR" + a URL) and it will:
+The analysis turns a PR into the summary and review units the UI renders. It runs on
+your coding agent (see [Agent integration](#agent-integration)), guided by
+`skills/pr-review/RUBRIC.md` (the category definitions, the file to iterate on over time)
+and `skills/pr-review/WRITING.md`.
 
-1. `reviewer-state init <pr-url>` (or `refresh` for one already tracked),
-2. read `revisions/<n>/diff.patch` and `files.json`,
-3. write back a summary plus review units covering **every** hunk via
-   `reviewer-state set-analysis <key> --file <json>`.
-
-Coverage is enforced: `set-analysis` rejects the whole payload unless every hunk of the
+Coverage is enforced: saving an analysis rejects the whole payload unless every hunk of the
 current revision is either claimed by a unit or listed in `unassigned`. On later refreshes
 the skill only classifies `new`/unassigned hunks rather than regenerating everything, and it
 honors `classification-corrected` events — reclassifying a unit in the UI feeds back into
-future analyses. `RUBRIC.md` in the skill directory holds the category definitions and is the
-file to iterate on over time.
+future analyses.
 
 **Findings.** When a local checkout is configured, the analysis also runs a *verification
 pass*: for each must-read unit whose rationale raises a question code could settle ("do all
@@ -168,10 +165,15 @@ a stale claim can't outlive the code it was checked against.
 The CLI (`reviewer-state`, shipped by `packages/core`) is also usable directly:
 `init`, `refresh`, `set-analysis`, `set-unit`, `set-units` (an all-or-nothing batch of
 unit patches), `units` (compact unit listing), `view`, `report`, `list`, `sync`, and
-`discard-revision <key> <n>` for a revision fetched while the author was mid-rebase (see
-`skills/pr-review/MIGRATION-NOTES.md`), and `remove-repo <host/owner/repo> --yes`, which
-deletes all of Purview's local state for a repo (through the running server; nothing on
-GitHub changes).
+`discard-revision <key> <n>` for a revision fetched while the author was mid-rebase, and
+`remove-repo <host/owner/repo> --yes`, which deletes all of Purview's local state for a repo
+(through the running server; nothing on GitHub changes).
+
+Each of its reads and analysis writes is also a route of the running server, for scripts:
+`GET /api/prs/:key/report`, `triage`, `hunks?select=…`, `units`, `revisions/:n/changes`,
+`description`, `history?path=…`, `ci`, `file?path=…&side=base`, and `PATCH …/shape`,
+`POST …/units`, `PUT …/revisions/:n/summary`, `POST …/analysis/import`. A read takes
+`?format=text` for exactly what the CLI prints.
 
 ## Using Purview from your coding agent
 
@@ -226,8 +228,8 @@ harness regardless of settings.
 queues another only when the migration actually produced hunks nobody has classified yet.
 Runs are one-at-a-time, their status lives in `analysis-job.json`
 (`queued`/`running`/`done`/`failed`/`cancelled`), and the UI follows them live over
-`GET /api/prs/:key/events`. You can trigger one by hand (`POST …/analyze`), cancel it
-(`DELETE …/analyze`), or opt a single init/refresh out with `?analyze=false`. Set
+`GET /api/prs/:key/events`. You can trigger one by hand (`POST …/analysis`), cancel it
+(`DELETE …/analysis`), or opt a single init/refresh out with `?analyze=false`. Set
 The automatic triggers follow the layered `autoAnalyze` setting (repo, then the repo's
 committed config, then `~/.purview/config.json`, answered during onboarding and default on) —
 see [Per-repo configuration](#per-repo-configuration). `PURVIEW_AUTO_ANALYZE=0` overrides every

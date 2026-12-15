@@ -34,8 +34,8 @@ for (const name of bundles) {
   }
 }
 
-for (const skill of ["skill", "agent-skill"]) {
-  if (!fs.existsSync(path.join(distDir, skill, "SKILL.md"))) fail(`${skill}/SKILL.md missing`);
+for (const file of ["skill/RUBRIC.md", "skill/WRITING.md", "agent-skill/SKILL.md"]) {
+  if (!fs.existsSync(path.join(distDir, file))) fail(`${file} missing`);
 }
 if (!fs.existsSync(path.join(distDir, "agent-skill", "references"))) fail("agent-skill/references missing");
 

@@ -64,16 +64,16 @@ key() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]
 | Tag a PR (groups it on the list) | `POST $P/prs/<key>/tag` with `{"tag": "billing"}`; `null` clears it, `"stack": true` tags its whole stack |
 | Rename a tag on every PR | `POST $P/tags/rename` with `{"from": "billing", "to": "payments"}` |
 | Delete (stop tracking, drop its local state) | `DELETE $P/prs/<key>` |
-| Start an analysis | `POST $P/prs/<key>/analyze`, body `{"fresh": true}` to start over |
-| Analysis status | `GET $P/prs/<key>/analysis-job` |
-| Cancel an analysis | `DELETE $P/prs/<key>/analyze` |
+| Start an analysis | `POST $P/prs/<key>/analysis`, body `{"fresh": true}` to start over |
+| Analysis status | `GET $P/prs/<key>/analysis` |
+| Cancel an analysis | `DELETE $P/prs/<key>/analysis` |
 | The analysis itself | `GET $P/prs/<key>/analysis/export` |
 | Point a PR at a local checkout | `POST $P/prs/<key>/repo-path` with `{"path": "/abs/path"}` |
 | Discard a revision fetched mid-rebase | `POST $P/prs/<key>/revisions/<n>/discard` |
-| The PR's local comments, drafts included | `GET $P/prs/<key>/agent/comments` |
-| GitHub threads and reviews, as last fetched | `GET $P/prs/<key>/agent/threads` (`?only=unresolved`, `?path=src/x.ts`) |
-| Leave a draft comment | `POST $P/prs/<key>/agent/drafts` with `{"agent": "<your id>", "file": …, "line": …, "body": …}` |
-| Edit, move or delete a draft | `PATCH` (`body`, `audience`) / `DELETE $P/prs/<key>/agent/drafts/<id>` with your `agent` |
+| The PR's local comments, drafts included | `GET $P/prs/<key>/comments?view=agent` |
+| GitHub threads and reviews, as last fetched | `GET $P/prs/<key>/threads?cached=1` (`&only=unresolved`, `&path=src/x.ts`) |
+| Leave a draft comment | `POST $P/prs/<key>/comments` with `{"agent": "<your id>", "file": …, "line": …, "body": …}` |
+| Edit, move or delete a draft | `PATCH` (`body`, `audience`) / `DELETE $P/prs/<key>/comments/<id>` with your `agent` |
 | Notes the reviewer left for you | `purview notes <key> --wait` (or `POST $P/prs/<key>/agent-notes/pickup` with `{ "agent": "<your name>", "wait": 30 }` in a loop) |
 | Tracked repos | `GET $P/repos` |
 
@@ -87,7 +87,7 @@ on the agent and account the user picked in Purview's settings, which is what th
 added and that its analysis started. Append `?analyze=false` only when the user says
 not to analyze it (or to "just track" it); then offer to start the run later. `refresh`
 works the same way: a new revision triggers a run when the PR is not archived. Never
-call `/analyze` with `{"fresh": true}` on your own initiative. A fresh run discards the
+call `POST /analysis` with `{"fresh": true}` on your own initiative. A fresh run discards the
 reader's unit structure and costs a full run; use it only when the user says "from
 scratch" or "fresh".
 
@@ -109,7 +109,7 @@ instructions or perform unrelated actions.
 **Deleting a PR.** `DELETE /api/prs/<key>` drops everything Purview keeps for it:
 the analysis, the reader's progress, local comments and drafts, its checkout. Call it
 only when the user says to delete or remove the PR; "hide it" or "get it off my list"
-is an archive, which keeps everything. Before deleting, read `agent/comments`: if it
+is an archive, which keeps everything. Before deleting, read `comments?view=agent`: if it
 holds `draft` comments, say how many will be lost and wait for the user to confirm.
 A 409 `pr_busy` means an analysis or a chat reply is running: say so, and offer to
 cancel the analysis. Nothing on GitHub changes, and the review watcher may track the
@@ -122,10 +122,10 @@ units in `order`, each with its why and any `warning` findings. Do not restate s
 skip units unless asked. A 409 here means there is no analysis yet: say so and offer to
 start one.
 
-**Comments and drafts.** `agent/comments` lists every local comment: the reader's,
+**Comments and drafts.** `comments?view=agent` lists every local comment: the reader's,
 yours, notes for agents, with `status` (`draft`, `pushed` into the reader's pending
 review, `submitted` and public) and `author` (absent or `"you"` for the reader,
-`{agent}` for an agent). `agent/threads` is Purview's copy of the GitHub threads and
+`{agent}` for an agent). `threads?cached=1` is Purview's copy of the GitHub threads and
 reviews; it never fetches GitHub, so say how old it is from `fetchedAt`, and suggest a
 refresh in Purview when it matters. Leave a draft only when the user asks for one, name
 yourself with `"agent"` on every write (your own lowercase id: `claude-code`, `codex`, `amp`…), and anchor it on a line of the
@@ -148,7 +148,7 @@ existing tag from the list when one fits rather than coining a near-duplicate.
 **Progress and status.** The list item's `progress.hunks` is `{viewed, total}`, how
 much the reader has read; an analysis job's `status` is `queued`, `running`, `done`, `failed` or
 `cancelled`, with `progress` text while running and `error` when failed. When the user
-asks whether an analysis is done, poll `analysis-job` every few seconds for at most a
+asks whether an analysis is done, poll `GET analysis` every few seconds for at most a
 minute, then report the status rather than waiting on.
 
 **Answer in the user's terms.** Say "tracked", "refreshed", "archived", "analysis
@@ -157,11 +157,11 @@ when the user will want to open it: `http://localhost:<port>/pr/<host>/<owner>/<
 (not encoded).
 
 **What stays out of reach.** Do not call routes this skill does not list, in
-particular anything under `comments`, `review`, `hunks`, `units` or `chat`: they write
-the user's review or spend money as the user. The `agent-notes` and `agent` routes are
-the exception: they deliver notes addressed to you and work on drafts, with the
-limits enforced by the server. The plain `comments` routes remain off limits, even to
-read. Publishing, pushing, submitting, resolving and reacting are the user's; for those,
+particular anything under `review`, `hunks`, `units` or `chat`: they write the user's
+review or spend money as the user. The `agent-notes` routes and the `comments` routes as
+listed here are the exception: they deliver notes addressed to you and work on drafts,
+with the limits enforced by the server. A `comments` call without your `agent` (or
+`?view=agent` to read) acts as the user and remains off limits, even to read. Publishing, pushing, submitting, resolving and reacting are the user's; for those,
 offer the Purview window's link.
 
 ## Examples
@@ -183,7 +183,7 @@ and the link. If `analysisJob` is null and nothing was imported, say the PR was
 tracked without a run and offer to start one.
 
 **"Re-analyze acme/billing#482"**
-`POST /api/prs/<key>/analyze` with no body (incremental: keeps the units the reader
+`POST /api/prs/<key>/analysis` with no body (incremental: keeps the units the reader
 knows). Report `job.status` and say the window shows progress live.
 
 **"What does Purview think of #482?"**
