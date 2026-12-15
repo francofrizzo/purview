@@ -5,6 +5,12 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## 2026.12.15.1
+
+- **Agent and model in the run stats.** The run stats in a PR's ⋯ menu show which agent ran the analysis and the model by name, such as "Sonnet 5.5 · medium".
+- **Fix:** the bar over a line selection keeps "comment" and "cite in chat" on one line when the file name is long.
+- **Fix:** the analysis card says "Codex is reading the diff" when Codex runs the analysis, instead of always naming Claude.
+
 ## 2026.12.14.3
 
 - **Fix:** Codex installed with npm works without setting PURVIEW_CODEX_BIN.
