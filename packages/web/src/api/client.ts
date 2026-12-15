@@ -62,6 +62,7 @@ import type {
   ReactResult,
   ThreadsResponse,
   RepoRemovalSummary,
+  PrRemovalResult,
   RepoSummary,
   RewindChatResult,
   ReviewDecision,
@@ -551,6 +552,12 @@ export const api = {
   async setArchived(key: string, archived: boolean): Promise<void> {
     if (MOCK) return mockApi.setArchived(key, archived);
     await post(`/prs/${encodeKey(key)}/archive`, { archived });
+  },
+
+  /** Delete the PR's local state; the server refuses (409) while it is busy, and off loopback (403). */
+  async deletePr(key: string): Promise<PrRemovalResult> {
+    if (MOCK) return mockApi.deletePr(key);
+    return del<PrRemovalResult>(`/prs/${encodeKey(key)}`);
   },
 
   /* ----------------------------------------------------------- repos */

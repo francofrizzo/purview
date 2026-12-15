@@ -52,6 +52,7 @@ import type {
   ThreadsResponse,
   RepoPathResult,
   RepoRemovalSummary,
+  PrRemovalResult,
   RepoSummary,
   RewindChatResult,
   ReviewEvent,
@@ -1008,6 +1009,28 @@ export const mockApi = {
     if (!entry) throw new ApiError("not_found", 404, `No PR "${key}"`);
     entry.archived = archived;
     syncRepoCounts();
+  },
+
+  async deletePr(key: string): Promise<PrRemovalResult> {
+    await delay(120);
+    const at = list.findIndex((p) => p.key === key);
+    if (at === -1) throw new ApiError("not_found", 404, `${key} is not tracked in Purview`);
+    if (isLive(jobs[key])) {
+      throw new ApiError("pr_busy", 409, `An analysis is queued or running for ${key}; cancel it or let it finish first.`);
+    }
+    if (liveTurns[key]) {
+      throw new ApiError("pr_busy", 409, `A chat reply is still streaming for ${key}; wait for it to finish.`);
+    }
+    const mine = key === detail.key ? drafts : [];
+    list.splice(at, 1);
+    delete details[key];
+    syncRepoCounts();
+    return {
+      ok: true,
+      key,
+      draftComments: mine.filter((d) => (d.status ?? "draft") === "draft").length,
+      pushedComments: mine.filter((d) => d.status === "pushed").length,
+    };
   },
 
   /* ----------------------------------------------------------------- repos */

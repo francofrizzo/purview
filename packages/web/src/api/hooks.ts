@@ -47,6 +47,7 @@ import type {
   RepoConfigPatch,
   PrGithubState,
   RepoRemovalSummary,
+  PrRemovalResult,
   RepoSummary,
   ReviewEvent,
   ReviewStatus,
@@ -283,6 +284,26 @@ export function useRemoveRepo(rkey: string) {
     },
     // A refusal (busy) may be stale by now: re-read what blocks it.
     onError: () => void qc.invalidateQueries({ queryKey: qk.repoRemoval(rkey) }),
+  });
+}
+
+/**
+ * Stop tracking one PR and delete its local state. Not optimistic: it is
+ * destructive. No event announces it, so the list and the PR's own queries
+ * are dropped here.
+ */
+export function useDeletePr(key: string) {
+  const qc = useQueryClient();
+  return useMutation<PrRemovalResult, Error, void>({
+    mutationFn: () => api.deletePr(key),
+    onSuccess: () => {
+      for (const k of [qk.pr(key), qk.comments(key), qk.review(key), qk.analysisJob(key), qk.staleness(key), qk.amp(key)]) {
+        qc.removeQueries({ queryKey: k });
+      }
+      qc.removeQueries({ queryKey: ["line-changes", key] });
+      void qc.invalidateQueries({ queryKey: qk.prs });
+      void qc.invalidateQueries({ queryKey: qk.repos });
+    },
   });
 }
 

@@ -24,6 +24,8 @@ function ConfirmDialog({
   testId,
   onConfirm,
   onCancel,
+  danger = false,
+  alternative,
   children,
 }: {
   title: string;
@@ -35,6 +37,10 @@ function ConfirmDialog({
   testId: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** the action destroys something: drawn in the risk color, not as the primary */
+  danger?: boolean;
+  /** a gentler way out, offered between Cancel and the action */
+  alternative?: { label: string; testId: string; disabled?: boolean; hint?: string; onClick: () => void };
   children: ReactNode;
 }) {
   return (
@@ -51,7 +57,26 @@ function ConfirmDialog({
         <button type="button" className="btn" disabled={busy} onClick={onCancel}>
           <UiText>Cancel</UiText>
         </button>
-        <button type="button" className="btn btn-primary" data-testid={testId} disabled={busy} onClick={onConfirm}>
+        {alternative ? (
+          <button
+            type="button"
+            className="btn"
+            data-testid={alternative.testId}
+            data-tip={alternative.hint}
+            disabled={busy || alternative.disabled}
+            onClick={alternative.onClick}
+          >
+            <UiText>{alternative.label}</UiText>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={danger ? "btn" : "btn btn-primary"}
+          data-testid={testId}
+          disabled={busy}
+          style={danger ? { color: "var(--risk)", borderColor: "var(--risk)" } : undefined}
+          onClick={onConfirm}
+        >
           <UiText>{busy ? busyAction : action}</UiText>
         </button>
       </div>
@@ -346,6 +371,91 @@ export function ImportFromPrConfirmPanel({
       onCancel={onCancel}
     >
       <UiText>Imports the analysis shared as a comment on this PR, replacing the current one (units, kinds, findings). What you've already viewed is untouched.</UiText>
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * "remove from Purview…" in a PR's ⋯ menu: what goes with it, what stays,
+ * and the reversible way out (archive) next to the irreversible one.
+ */
+export function RemovePrConfirmPanel({
+  draftComments,
+  agentNotes,
+  pushedComments,
+  watched,
+  archived,
+  removing,
+  archiving,
+  error,
+  onConfirm,
+  onArchiveInstead,
+  onCancel,
+}: {
+  /** review comments not yet on GitHub */
+  draftComments: number;
+  /** notes for a coding agent */
+  agentNotes: number;
+  /** in a pending review on GitHub: they stay there */
+  pushedComments: number;
+  /** the repo's watcher may import the PR again */
+  watched: boolean;
+  /** already archived: no "archive instead" */
+  archived: boolean;
+  removing: boolean;
+  archiving: boolean;
+  error?: string | null;
+  onConfirm: () => void;
+  onArchiveInstead: () => void;
+  onCancel: () => void;
+}) {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const lost = [
+    "the analysis",
+    "what you have viewed",
+    "the chat",
+    ...(draftComments ? [plural(draftComments, "draft comment", "draft comments")] : []),
+    ...(agentNotes ? [plural(agentNotes, "note for agents", "notes for agents")] : []),
+  ];
+  return (
+    <ConfirmDialog
+      error={error}
+      title="Remove this PR from Purview?"
+      action="Remove"
+      busyAction="Removing…"
+      busy={removing}
+      danger
+      testId="remove-pr-confirm"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      alternative={
+        archived
+          ? undefined
+          : {
+              label: archiving ? "archiving…" : "Archive instead",
+              testId: "remove-pr-archive-instead",
+              disabled: archiving,
+              hint: "Hide it in the PR list and keep everything",
+              onClick: onArchiveInstead,
+            }
+      }
+    >
+      <span data-testid="remove-pr-losses">
+        <UiText>{`Deletes ${lost.slice(0, -1).join(", ")} and ${lost[lost.length - 1]}. It cannot be undone.`}</UiText>
+      </span>{" "}
+      <UiText>
+        {`Nothing on GitHub changes${
+          pushedComments ? `: the ${plural(pushedComments, "comment", "comments")} in your pending review stay there` : ""
+        }, and your own checkout is not touched.`}
+      </UiText>
+      {watched ? (
+        <>
+          {" "}
+          <span data-testid="remove-pr-watched">
+            <UiText>This repo is watched, so the PR may come back the next time it changes on GitHub; archiving keeps it out.</UiText>
+          </span>
+        </>
+      ) : null}
     </ConfirmDialog>
   );
 }

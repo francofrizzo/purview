@@ -5,6 +5,10 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## Unreleased
+
+- **Single-PR removal.** "remove from Purview…" at the bottom of a PR's ⋯ menu deletes everything Purview keeps for that PR. A watched repo may bring it back; "archive instead" in the confirm keeps it out.
+
 ## 2026.12.15.1
 
 - **Agent and model in the run stats.** The run stats in a PR's ⋯ menu show which agent ran the analysis and the model by name, such as "Sonnet 5.5 · medium".

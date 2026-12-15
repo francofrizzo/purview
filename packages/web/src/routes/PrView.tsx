@@ -67,6 +67,8 @@ import {
   useResolveThread,
   useReact,
   useAddPr,
+  useDeletePr,
+  useRepoConfig,
 } from "../api/hooks";
 import { ApiError, errorText, isNetworkError } from "../api/errors";
 import { AnalysisBanner, ArchivedSkipBanner } from "../components/Analysis";
@@ -109,6 +111,7 @@ import {
   AutoImportedAnalysisPanel,
   ImportFromPrConfirmPanel,
   MigrationReportPanel,
+  RemovePrConfirmPanel,
   ShareAnalysisConfirmPanel,
   ShareAnalysisResultPanel,
   SharedAnalysisBanner,
@@ -162,6 +165,7 @@ import { AttachmentContext, CodeLinkContext, GlossaryContext, InlineMarkdown } f
 import { buildGlossary } from "../lib/glossary";
 import { noteFor } from "../lib/shape";
 import { useAttachmentScope } from "../components/Attachments";
+import { isLoopbackHostname } from "../lib/chatHandoff";
 import { FindingActionsContext, type FindingActions } from "../components/Findings";
 import { UiText } from "../components/UiText";
 
@@ -247,6 +251,10 @@ export function PrView() {
   const unarchiveAndAnalyze = useUnarchiveAndAnalyze(prKey);
   const setArchived = useSetArchived();
   const setRepoArchived = useSetRepoArchived();
+  const deletePr = useDeletePr(prKey);
+  const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
+  // Whether the repo's watcher may bring the PR back: asked only once the confirm is open.
+  const removeRepoConfig = useRepoConfig(removeConfirmOpen ? prKey.split("/").slice(0, 3).join("/") : "");
   const dismissAnalysisPending = useDismissAnalysisPending(prKey);
   const exportAnalysis = useExportAnalysis(prKey);
   const importAnalysis = useImportAnalysis(prKey);
@@ -1668,6 +1676,17 @@ export function PrView() {
     });
   };
 
+  const handleOpenRemoveConfirm = () => {
+    deletePr.reset();
+    setArchived.reset();
+    setRemoveConfirmOpen(true);
+  };
+
+  // Gone from the server: home, and nothing of it left in the cache.
+  const confirmRemovePr = () => {
+    deletePr.mutate(undefined, { onSuccess: () => navigate("/", { replace: true }) });
+  };
+
   const handleOpenImportFromPrConfirm = () => {
     importFromPr.reset();
     setImportFromPrResult(null);
@@ -2083,6 +2102,16 @@ export function PrView() {
         onRefresh={() => refresh.mutate(undefined, { onSuccess: setReport })}
         onSync={() => sync.mutate(undefined, { onSuccess: setSyncResult })}
         onShowShortcuts={() => setShowShortcuts(true)}
+        onRemove={handleOpenRemoveConfirm}
+        removeBlockedWhy={
+          !isLoopbackHostname(window.location.hostname)
+            ? "Remove it from the Mac running Purview"
+            : isJobLive(job)
+              ? "An analysis is running; cancel it or let it finish first"
+              : chat.busy
+                ? "The chat is answering; wait for it to finish"
+                : null
+        }
         viewOptions={
           <ViewOptions
             viewMode={viewMode}
@@ -2126,6 +2155,26 @@ export function PrView() {
           onCancel={() => {
             setShareConfirmOpen(false);
             shareToPr.reset();
+          }}
+        />
+      ) : null}
+      {removeConfirmOpen ? (
+        <RemovePrConfirmPanel
+          draftComments={drafts.filter((d) => !isForAgent(d) && (d.status ?? "draft") === "draft").length}
+          agentNotes={drafts.filter((d) => isForAgent(d)).length}
+          pushedComments={drafts.filter((d) => d.status === "pushed").length}
+          watched={Boolean(removeRepoConfig.data?.local.watchReviews || removeRepoConfig.data?.local.watchOwn)}
+          archived={Boolean(detail.meta.archived)}
+          removing={deletePr.isPending}
+          archiving={setArchived.isPending}
+          error={deletePr.error ? errorText(deletePr.error) : setArchived.error ? errorText(setArchived.error) : null}
+          onConfirm={confirmRemovePr}
+          onArchiveInstead={() =>
+            setArchived.mutate({ key: prKey, archived: true }, { onSuccess: () => navigate("/") })
+          }
+          onCancel={() => {
+            setRemoveConfirmOpen(false);
+            deletePr.reset();
           }}
         />
       ) : null}

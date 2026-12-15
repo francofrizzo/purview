@@ -41,6 +41,7 @@ import {
   IconDock,
   IconTag,
   IconSpinner,
+  IconTrash,
 } from "./icons";
 import { UiText } from "./UiText";
 
@@ -93,6 +94,8 @@ export function TopBar({
   onSetRepoArchived,
   viewOptions,
   onShowShortcuts,
+  onRemove,
+  removeBlockedWhy = null,
 }: {
   detail: PrDetail;
   draftCount: number;
@@ -163,6 +166,10 @@ export function TopBar({
   /** the view options button */
   viewOptions?: React.ReactNode;
   onShowShortcuts?: () => void;
+  /** "remove from Purview…" was picked — arms the confirm step (deletes the PR's local state) */
+  onRemove?: () => void;
+  /** why removing is not possible right now (a live analysis, a streaming chat, another device) */
+  removeBlockedWhy?: string | null;
 }) {
   // The tag popover hangs under the chip when there is one, under the ⋯ menu otherwise.
   const tagChipRef = useRef<HTMLButtonElement>(null);
@@ -578,6 +585,21 @@ export function TopBar({
               hint: "Theme, fonts, diff defaults; for every repo.",
               onClick: () => navigate("/settings", { state: { background } }),
             },
+            // Destructive, and rare: alone at the very end.
+            ...(onRemove
+              ? [
+                  {
+                    label: "remove from Purview…",
+                    dividerBefore: true,
+                    danger: true,
+                    icon: <IconTrash width={12} height={12} />,
+                    testId: "menu-remove-pr",
+                    disabled: Boolean(removeBlockedWhy),
+                    hint: removeBlockedWhy ?? "Delete everything Purview keeps for this PR. Nothing on GitHub changes.",
+                    onClick: onRemove,
+                  },
+                ]
+              : []),
           ]}
         />
         </div>

@@ -709,6 +709,16 @@ export interface RepoSummary {
   archived?: boolean;
 }
 
+/** DELETE /api/prs/:key — what removing one PR dropped. */
+export interface PrRemovalResult {
+  ok: boolean;
+  key: string;
+  /** local-only drafts that went with it */
+  draftComments: number;
+  /** in a pending review on GitHub; they stay there */
+  pushedComments: number;
+}
+
 /** GET /api/repos/:rkey/removal — what removing the repo would lose. */
 export interface RepoRemovalSummary {
   /** `host/owner/repo` */
