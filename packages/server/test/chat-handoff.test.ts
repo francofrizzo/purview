@@ -28,8 +28,8 @@ let work: string;
 let headSha: string;
 let app: ReturnType<typeof createApp>;
 let claude: FakeClaude;
-// cliCommand() is one executable: a wrapper generated beside the CLI script.
-const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state");
+// purviewCommand() is one executable: a wrapper generated beside the CLI script.
+const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "purview");
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "reviewer-handoff-test-"));
@@ -138,7 +138,7 @@ describe("POST /chat/handoff", () => {
     expect(context).toContain("## The conversation so far");
     expect(context).toContain("You: what is risky?");
     expect(context).toContain("  - unit-1 [must-read/core-logic] Widget logic (2 hunks)");
-    expect(context).toContain(`\`${cli()} triage ${keyToString(key)}\``);
+    expect(context).toContain(`\`${cli()} code triage ${keyToString(key)}\``);
     expect(context).not.toContain("HARD RULES");
     expect(context).not.toContain("READ-ONLY");
     expect(context).not.toContain("mermaid");
@@ -305,9 +305,9 @@ describe("terminalContext", () => {
       "Adds widgets.",
       "  - unit-1 [must-read/core-logic] Widget logic (2 hunks)",
       `  - state directory: ${dir}`,
-      `  - triage overview (read this first): \`${cli()} triage github.com/acme/widgets/7\``,
+      `  - triage overview (read this first): \`${cli()} code triage github.com/acme/widgets/7\``,
       `  - review rubric: ${process.env.REVIEWER_SKILL_DIR}/RUBRIC.md`,
-      `  - read-only status: \`${cli()} report github.com/acme/widgets/7\` (add --json for raw state), \`${cli()} list\``,
+      `  - read-only status: \`${cli()} pr show github.com/acme/widgets/7\` (add --json for raw state), \`${cli()} pr list\``,
     ]) expect(doc).toContain(line);
 
     expect(doc).toContain("TEAM RUBRIC BODY");
@@ -315,9 +315,10 @@ describe("terminalContext", () => {
     expect(doc).toContain("Worktree: /coding/7");
     expect(doc).toContain(`HEAD now: ${"b".repeat(40)}`);
     expect(doc).toContain("Nothing here is ever reset");
-    expect(doc).toContain(`base-file ${keyToString(key)} <path>`);
+    expect(doc).toContain(`code file ${keyToString(key)} <path> --base`);
     expect(doc).toContain("Never post anything to GitHub");
-    expect(doc).toContain("reviewer-state CLI");
+    expect(doc).toContain("purview CLI");
+    expect(doc).not.toContain("reviewer-state");
     expect(doc).not.toContain("HARD RULES");
     expect(doc).not.toContain("READ-ONLY");
     expect(doc).not.toContain("```mermaid");

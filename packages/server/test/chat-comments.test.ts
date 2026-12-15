@@ -21,6 +21,7 @@ import { fakeGh, type FakeGh } from "./fake-gh.js";
 const keyStr = `${key.host}/${key.owner}/${key.repo}/${key.number}`;
 const encodedKey = encodeURIComponent(keyStr);
 const cliPath = fileURLToPath(new URL("../../core/dist/cli.js", import.meta.url));
+const purviewCliPath = fileURLToPath(new URL("../../core/dist/purview-cli.js", import.meta.url));
 const execFileAsync = promisify(execFile);
 
 let root: string;
@@ -327,9 +328,9 @@ describe("reviewer-state comment (CLI -> server)", () => {
     server = undefined;
   });
 
-  async function cli(args: string[], env: Record<string, string> = {}) {
+  async function cli(args: string[], env: Record<string, string> = {}, script = cliPath) {
     try {
-      const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, ...args], {
+      const { stdout, stderr } = await execFileAsync(process.execPath, [script, ...args], {
         env: {
           ...process.env,
           PURVIEW_STATE_DIR: root,
@@ -414,6 +415,20 @@ describe("reviewer-state comment (CLI -> server)", () => {
     server = undefined;
     const res = await cli(["comment", "list", keyStr], { PURVIEW_PORT: String(dead) });
     expect(res.code).toBe(1);
-    expect(res.stderr).toContain(`Could not reach the Purview server at http://127.0.0.1:${dead}`);
+    expect(res.stderr).toContain(`Purview isn't running on port ${dead}; start it with \`purview\``);
+  });
+
+  it("purview runs the same commands; reviewer-state names where each moved", async () => {
+    await listen();
+    const add = await cli(["comment", "add", keyStr, "--file", "src/foo.ts", "--line", "2", "--body", "moved"]);
+    expect(add.code, add.stderr).toBe(0);
+    expect(add.stderr).toBe("reviewer-state comment add is now `purview comment add`\n");
+    const list = await cli(["comment", "list", keyStr], {}, purviewCliPath);
+    expect(list.code, list.stderr).toBe(0);
+    expect(list.stderr).toBe("");
+    expect(list.stdout).toContain("for=github author=agent  src/foo.ts:2  moved");
+    const prs = await cli(["pr", "list"], { PURVIEW_ACTOR: "" }, purviewCliPath);
+    expect(prs.code, prs.stderr).toBe(0);
+    expect(prs.stdout).toContain(`${keyStr}  r`);
   });
 });

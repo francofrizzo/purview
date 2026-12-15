@@ -23,7 +23,7 @@ import {
 import { commentPosition, readComments } from "./comments.js";
 import { baseNote } from "./base-note.js";
 import { descriptionBlock } from "./pr-description.js";
-import { cliCommand, skillDir } from "./skill-paths.js";
+import { purviewCommand, skillDir } from "./skill-paths.js";
 import { rubricSection } from "./rubric.js";
 import { chatInstructionsSection } from "./chat-instructions.js";
 import type { CommittedConfig } from "./team-config.js";
@@ -449,14 +449,14 @@ export function latestChangelogNote(u: { changelog?: { revision: number; text: s
  * and the agent (`harness`) themselves.
  */
 function draftCommentLines(key: PrKey, harness: HarnessId): string[] {
-  const cmd = `PURVIEW_ACTOR=chat PURVIEW_AGENT=${harness} ${cliCommand()}`;
+  const cmd = `PURVIEW_ACTOR=chat PURVIEW_AGENT=${harness} ${purviewCommand()}`;
   const k = keyToString(key);
   return [
     `- List comments (id, status, author, location, first line): \`${cmd} comment list ${k}\``,
     `- Create a draft: \`${cmd} comment add ${k} --file <path> --line <n> [--side LEFT] --body '<text>'\`, ` +
       "or `--whole-file` instead of `--line` for a file-level comment. `--line` is a line of the NEW version " +
       "(add `--side LEFT` for a line that only exists in the old version); it must be inside the current diff, " +
-      "so take it from the gutter of `show` output, never guess it. For a comment about several consecutive " +
+      "so take it from the gutter of `code show` output, never guess it. For a comment about several consecutive " +
       "lines add `--start-line <n>`: the comment then covers start-line..line (both inside the same hunk).",
     `- Edit a draft: \`${cmd} comment edit ${k} <comment-id> --body '<text>'\`. ` +
       `Delete a draft: \`${cmd} comment delete ${k} <comment-id>\`.`,
@@ -507,7 +507,7 @@ function prOverviewLines(key: PrKey, root: string): string[] {
     `Key: ${keyToString(key)} — current revision ${state.currentRevision}`,
     baseNote(key, root),
     (() => {
-      const block = descriptionBlock(meta, { cmd: cliCommand(), keyStr: keyToString(key) });
+      const block = descriptionBlock(meta, { cmd: `${purviewCommand()} pr`, keyStr: keyToString(key) });
       return block ? `\n${block}` : "";
     })(),
     state.summary ? `\nAnalysis summary:\n${state.summary}` : "\nThis PR has not been analyzed yet.",
@@ -519,21 +519,21 @@ function prOverviewLines(key: PrKey, root: string): string[] {
 function readingMoreLines(key: PrKey, root: string): { sources: string[]; status: string[] } {
   const state = loadState(key, root);
   const dir = prDir(key, root);
-  const cmd = cliCommand();
+  const cmd = purviewCommand();
   const sources = [
     `  - state directory: ${dir}`,
     `  - current diff: ${path.join(dir, "revisions", String(state.currentRevision), "diff.patch")}`,
     `  - parsed hunks: ${path.join(dir, "revisions", String(state.currentRevision), "files.json")}`,
-    `  - triage overview (read this first): \`${cmd} triage ${keyToString(key)}\``,
-    `  - hunk bodies: \`${cmd} show ${keyToString(key)} <hunk-id|path|'glob'>...\` ` +
+    `  - triage overview (read this first): \`${cmd} code triage ${keyToString(key)}\``,
+    `  - hunk bodies: \`${cmd} code show ${keyToString(key)} <hunk-id|path|'glob'>...\` ` +
       "(single-quote globs, e.g. `'internal/**/*_test.go'`; each body line is prefixed with its old/new source line numbers)",
-    `  - what the latest revision reworked, per unit: \`${cmd} changes ${keyToString(key)}\``,
+    `  - what the latest revision reworked, per unit: \`${cmd} code changes ${keyToString(key)}\``,
     `  - review rubric: ${path.join(skillDir(), "RUBRIC.md")}`,
   ];
   const status = [
-    `  - read-only status: \`${cmd} report ${keyToString(key)}\` (add --json for raw state), \`${cmd} list\``,
-    `  - cached threads: \`${cmd} threads ${keyToString(key)} [--mine | --unresolved]\`; report when Purview fetched them (fetchedAt).`,
-    `  - cached CI: \`${cmd} ci ${keyToString(key)}\`; report when Purview fetched it (fetchedAt).`,
+    `  - read-only status: \`${cmd} pr show ${keyToString(key)}\` (add --json for raw state), \`${cmd} pr list\``,
+    `  - cached threads: \`${cmd} thread list ${keyToString(key)} [--mine | --unresolved]\`; report when Purview fetched them (fetchedAt).`,
+    `  - cached CI: \`${cmd} pr ci ${keyToString(key)}\`; report when Purview fetched it (fetchedAt).`,
     "  - git blame names who last touched a line, not why.",
     "  - comment add --in-reply-to <threadId> uses the thread's file/line/side anchor for a local reply draft the reader sends.",
   ];
@@ -554,7 +554,7 @@ export function terminalContext(
     conversation?: string;
   } = {},
 ): string {
-  const cmd = cliCommand();
+  const cmd = purviewCommand();
   const meta = readMeta(key, root);
   // The command always starts Claude Code, whichever harness ran the chat.
   const { id, agentName } = getHarness("claude-shared").manifest;
@@ -585,13 +585,13 @@ export function terminalContext(
       "- This is ordinary Claude Code with the reader's normal permissions. The review chat's read-only rules do not apply here.",
       UNTRUSTED_RULE,
       "- Never post anything to GitHub (reviews, comments, approvals, labels, merges) unless the reader explicitly asks for it in this session.",
-      `- Purview's review state changes only through the reviewer-state CLI (\`${cmd} <subcommand>\`), never by editing files in the state directory.`,
+      `- Purview's review state changes only through the purview CLI (\`${cmd} <command>\`; \`${cmd} help\` lists them), which talks to the running Purview, never by editing files in the state directory.`,
       NO_INVENTION_RULE,
       "- Nothing done here shows up in the Purview chat panel.",
     ]),
     "## Draft review comments",
     section([
-      `Draft comments go through the reviewer-state CLI, which talks to the running Purview server (it must be running). Keep the \`PURVIEW_ACTOR=chat PURVIEW_AGENT=${id}\` prefix: it records the drafts as yours, so the reader sees them marked as ${agentName}'s and can undo your edits and deletions.`,
+      `Draft comments go through the purview CLI, which talks to the running Purview server (it must be running). Keep the \`PURVIEW_ACTOR=chat PURVIEW_AGENT=${id}\` prefix: it records the drafts as yours, so the reader sees them marked as ${agentName}'s and can undo your edits and deletions.`,
       ...draftCommentLines(key, id),
       "",
       "The same rules as in the panel apply here, whatever your permissions:",
@@ -618,7 +618,7 @@ export interface CodingWorkspace {
 }
 
 function codingWorkspaceLines(key: PrKey, w: CodingWorkspace): string[] {
-  const cmd = cliCommand();
+  const cmd = purviewCommand();
   return [
     "## Where you work",
     `- ${w.owned ? "Worktree" : "The reader's own checkout"}: ${w.path}`,
@@ -630,7 +630,7 @@ function codingWorkspaceLines(key: PrKey, w: CodingWorkspace): string[] {
       ? "- Commits here land on the PR once pushed. Push only when the reader asks."
       : "- Commits stay on this local branch. Nothing reaches the PR unless the reader pushes it there.",
     "- Nothing here is ever reset: it may hold earlier work and may be ahead of or behind the reviewed commit. Check git status and the current code before changing anything; the diff and findings below describe the reviewed commit.",
-    `- To read a file before the PR, use \`${cmd} base-file ${keyToString(key)} <path>\`.`,
+    `- To read a file before the PR, use \`${cmd} code file ${keyToString(key)} <path> --base\`.`,
   ];
 }
 

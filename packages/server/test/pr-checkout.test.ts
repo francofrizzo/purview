@@ -408,7 +408,7 @@ describe("runs with a managed checkout", () => {
   let claude: FakeClaude;
   const encodedKey = encodeURIComponent(keyToString(key));
   // cliCommand() is one executable: a wrapper generated beside the CLI script.
-const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "reviewer-state");
+const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "purview");
 
   beforeEach(() => {
     process.env.REVIEWER_SKILL_DIR = path.join(root, "skills");
@@ -508,7 +508,7 @@ const cli = () => path.join(path.dirname(process.env.REVIEWER_CLI_PATH!), "revie
     const context = fs.readFileSync(body.contextPath, "utf8");
     expect(context).toContain(`Worktree: ${coding}`);
     expect(context).toContain(`Reviewed commit: ${remote.headSha}`);
-    expect(context).toContain(`\`${cli()} base-file ${keyToString(key)} <path>\``);
+    expect(context).toContain(`\`${cli()} code file ${keyToString(key)} <path> --base\``);
     expect(context).toContain("Review units:");
     expect(context).not.toContain("HARD RULES");
     // The coding workspace never takes ownership of the disposable review tree.

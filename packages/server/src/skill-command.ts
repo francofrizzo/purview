@@ -7,6 +7,7 @@ import { agentSkillDir } from "./skill-paths.js";
 
 const usage = `Usage: purview skill install [--claude] [--codex] [--agents] [--project] [--dir <path>]
        purview skill prompt
+       purview skill status   (where it is installed; asks the running Purview)
 
 By default, install for each existing ~/.claude, ~/.codex, or ~/.agents directory.
 --project uses those directories in the current project; --dir installs into <path>/purview.`;

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cliCommand, cliWrapperScript } from "../src/skill-paths.js";
+import { cliCommand, cliWrapperScript, purviewCommand } from "../src/skill-paths.js";
 
 /**
  * cliCommand() must be ONE executable path: a run stores it in a shell
@@ -73,5 +73,17 @@ describe("cliCommand", () => {
     const cmd = cliCommand();
     expect(cmd).toBe(path.join(root, "state", "bin", "reviewer-state"));
     expect(JSON.parse(execFileSync(cmd, ["list"], { encoding: "utf8" })).args).toEqual(["list"]);
+  });
+});
+
+describe("purviewCommand", () => {
+  it("is a `purview` wrapper beside the CLI that runs purview-cli.js with this node", () => {
+    fs.writeFileSync(path.join(cliDir, "purview-cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));\n");
+    const cmd = purviewCommand();
+    expect(cmd).toBe(path.join(cliDir, "purview"));
+    expect(fs.readFileSync(cmd, "utf8")).toContain("runs the purview CLI");
+    expect(JSON.parse(execFileSync(cmd, ["code", "show", "a key"], { encoding: "utf8" }))).toEqual(["code", "show", "a key"]);
+    // The reviewer-state wrapper is its own file beside it.
+    expect(cliCommand()).toBe(path.join(cliDir, "reviewer-state"));
   });
 });
