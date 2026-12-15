@@ -238,3 +238,36 @@ test("a repo's blocks fold from their headings and stay folded", async ({ page }
   await heading.click();
   await expect(waiting.getByTestId(`pr-row-${CHARGE}`)).toBeVisible();
 });
+
+test("an archived row and the selection bar remove PRs from Purview after a confirm", async ({ page }) => {
+  await home(page);
+  const charge = page.getByTestId(`pr-row-${CHARGE}`);
+  // Archived first: only archived rows carry the remove button.
+  await charge.hover();
+  await expect(charge.getByTestId(`remove-${CHARGE}`)).toHaveCount(0);
+  await charge.getByTestId(`archive-${CHARGE}`).click();
+  await page.getByTestId("archived-toggle-github.com/acme/billing").click();
+  const archived = page.locator(`[data-pr-key="${CHARGE}"]`);
+  await archived.hover();
+  await archived.getByTestId(`remove-${CHARGE}`).click();
+  const dialog = page.getByTestId("remove-prs-confirm-dialog");
+  await expect(dialog).toContainText("Remove this PR from Purview?");
+  // Already archived: nothing gentler to offer.
+  await expect(dialog.getByTestId("remove-prs-archive-instead")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(`[data-pr-key="${CHARGE}"]`)).toHaveCount(0);
+
+  // The bar removes the whole selection, after offering to archive instead.
+  const platform = page.getByTestId(`pr-row-${PLATFORM}`);
+  await platform.hover();
+  await platform.getByTestId(`select-start-${PLATFORM}`).click();
+  const bar = page.getByTestId("selection-bar");
+  await bar.getByTestId("selection-remove").click();
+  await expect(dialog).toContainText("Remove this PR from Purview?");
+  await expect(dialog.getByTestId("remove-prs-archive-instead")).toBeVisible();
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator(`[data-pr-key="${PLATFORM}"]`)).toHaveCount(0);
+});

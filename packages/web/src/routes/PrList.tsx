@@ -13,9 +13,12 @@ import {
   useRefresh,
   useRenameTag,
   useRepos,
+  useDeletePrs,
   useSetArchived,
   useVersion,
 } from "../api/hooks";
+import { RemovePrsConfirmPanel } from "../components/Panels";
+import { isLoopbackHostname } from "../lib/chatHandoff";
 import type { ImportCandidate, ImportSource, PrListEntry, RepoSummary } from "../api/types";
 import { AuthorAvatar } from "../components/AuthorAvatar";
 import {
@@ -47,6 +50,7 @@ import {
   IconSettings,
   IconSpinner,
   IconTag,
+  IconTrash,
   IconUnit,
   IconWarning,
 } from "../components/icons";
@@ -85,6 +89,11 @@ import { UiText } from "../components/UiText";
 type TagEditor = { pr: PrListEntry; anchor: HTMLElement };
 const TagContext = createContext<(editor: TagEditor) => void>(() => {});
 
+/** Opens the removal confirm for these PRs. */
+const RemoveContext = createContext<(keys: string[]) => void>(() => {});
+/** Removal deletes state on the Mac running Purview: refused from anywhere else. */
+const REMOVE_OFF_HOST = "Remove PRs from the Mac running Purview";
+const onHost = () => isLoopbackHostname(window.location.hostname);
 const ArchiveContext = createContext<ReturnType<typeof useSetArchived> | null>(
   null,
 );
@@ -190,6 +199,14 @@ export function PrList() {
   const selectedTags = new Set(selectedPrs.map((pr) => pr.meta.tag));
   const toArchive = selectedPrs.filter((pr) => !pr.archived).map((pr) => pr.key);
   const toUnarchive = selectedPrs.filter((pr) => pr.archived).map((pr) => pr.key);
+  // The PRs the removal confirm is open for: an archived row's, or the selection's.
+  const [removeKeys, setRemoveKeys] = useState<string[] | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const deletePrs = useDeletePrs();
+  const closeRemove = () => {
+    setRemoveKeys(null);
+    setRemoveError(null);
+  };
 
   // Escape lets go of the selection, unless a text box or a panel has it.
   useEffect(() => {
@@ -248,6 +265,7 @@ export function PrList() {
 
   return (
     <ArchiveContext.Provider value={setArchived}>
+     <RemoveContext.Provider value={setRemoveKeys}>
       <TagContext.Provider value={setTagEditor}>
       <SelectionContext.Provider value={selection}>
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-6 2xl:max-w-[49rem]">
@@ -508,6 +526,18 @@ export function PrList() {
                 }}
               />
             ) : null}
+            <SelectionAction
+              testId="selection-remove"
+              icon={<IconTrash width={13} height={13} />}
+              label="Remove"
+              tip={
+                onHost()
+                  ? `Remove ${selectedPrs.length === 1 ? "it" : `the ${selectedPrs.length}`} from Purview, deleting the analysis, chat and drafts`
+                  : REMOVE_OFF_HOST
+              }
+              disabled={!onHost() || deletePrs.isPending}
+              onClick={() => setRemoveKeys(selectedPrs.map((pr) => pr.key))}
+            />
             <span className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} aria-hidden />
             <button
               type="button"
@@ -521,6 +551,31 @@ export function PrList() {
               <IconClose width={14} height={14} />
             </button>
           </div>
+        ) : null}
+        {removeKeys ? (
+          <RemovePrsConfirmPanel
+            count={removeKeys.length}
+            canArchive={prs.some((pr) => removeKeys.includes(pr.key) && !pr.archived)}
+            removing={deletePrs.isPending}
+            archiving={archiveMany.isPending}
+            error={removeError}
+            onCancel={closeRemove}
+            onArchiveInstead={() => {
+              const keys = prs.filter((pr) => removeKeys.includes(pr.key) && !pr.archived).map((pr) => pr.key);
+              archiveMany.mutate({ keys, archived: true }, { onSuccess: () => { closeRemove(); clearSelection(); } });
+            }}
+            onConfirm={() =>
+              deletePrs.mutate(removeKeys, {
+                onSuccess: ({ removed, failed }) => {
+                  setPicked((current) => current.filter((k) => !removed.includes(k)));
+                  if (!failed.length) return closeRemove();
+                  // The refused ones stay listed and in the dialog, with the reason.
+                  setRemoveKeys(failed.map((f) => f.key));
+                  setRemoveError(failed.map((f) => `${prs.find((pr) => pr.key === f.key)?.meta.title ?? f.key}: ${f.message}`).join("; "));
+                },
+              })
+            }
+          />
         ) : null}
         {tagManyOpen && selectedPrs.length ? (
           <TagPopover
@@ -536,6 +591,7 @@ export function PrList() {
         </NoticeStack>
       </SelectionContext.Provider>
       </TagContext.Provider>
+     </RemoveContext.Provider>
     </ArchiveContext.Provider>
   );
 }
@@ -1766,6 +1822,7 @@ function RowActions({ pr }: { pr: PrListEntry }) {
   const openTag = useContext(TagContext);
   const tagButtonRef = useRef<HTMLButtonElement>(null);
   const setArchived = useContext(ArchiveContext)!;
+  const openRemove = useContext(RemoveContext);
   const archived = pr.archived;
   const tag = pr.meta?.tag;
   const button =
@@ -1805,6 +1862,23 @@ function RowActions({ pr }: { pr: PrListEntry }) {
       >
         <IconArchive out={archived} width={13} height={13} />
       </button>
+      {archived ? (
+        <button
+          type="button"
+          className={button}
+          data-testid={`remove-${pr.key}`}
+          disabled={!onHost()}
+          data-tip={onHost() ? "Remove from Purview" : REMOVE_OFF_HOST}
+          aria-label="Remove from Purview"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openRemove([pr.key]);
+          }}
+        >
+          <IconTrash width={13} height={13} />
+        </button>
+      ) : null}
     </span>
   );
 }

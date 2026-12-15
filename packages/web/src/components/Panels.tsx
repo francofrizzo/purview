@@ -461,6 +461,61 @@ export function RemovePrConfirmPanel({
 }
 
 /**
+ * Removing PRs from the list (an archived row, or the selection): the same
+ * removal as the PR's own ⋯ menu, without the per-PR counts the list lacks.
+ */
+export function RemovePrsConfirmPanel({
+  count,
+  canArchive,
+  removing,
+  archiving,
+  error,
+  onConfirm,
+  onArchiveInstead,
+  onCancel,
+}: {
+  count: number;
+  /** some of them are not archived yet: offer that instead */
+  canArchive: boolean;
+  removing: boolean;
+  archiving: boolean;
+  error?: string | null;
+  onConfirm: () => void;
+  onArchiveInstead: () => void;
+  onCancel: () => void;
+}) {
+  const one = count === 1;
+  return (
+    <ConfirmDialog
+      error={error}
+      title={one ? "Remove this PR from Purview?" : `Remove ${count} PRs from Purview?`}
+      action={one ? "Remove" : `Remove ${count}`}
+      busyAction="Removing…"
+      busy={removing}
+      danger
+      testId="remove-prs-confirm"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+      alternative={
+        canArchive
+          ? {
+              label: archiving ? "archiving…" : "Archive instead",
+              testId: "remove-prs-archive-instead",
+              disabled: archiving,
+              hint: "Hide them in the PR list and keep everything",
+              onClick: onArchiveInstead,
+            }
+          : undefined
+      }
+    >
+      <UiText>
+        {`Deletes ${one ? "its" : "their"} analysis, what you have viewed, the chat, and any draft comments and notes for agents. It cannot be undone. Nothing on GitHub changes, and your own checkout is not touched. A PR in a watched repo may come back the next time it changes on GitHub; archiving keeps it out.`}
+      </UiText>
+    </ConfirmDialog>
+  );
+}
+
+/**
  * The sidebar card for an auto-detected shared analysis: shown only when
  * there is no local analysis, no live analysis job, and the one-shot probe
  * found something. Session-local — `onDismiss` never persists.

@@ -7,7 +7,7 @@ app, not for git: say what changed in the review, not which file moved.
 
 ## Unreleased
 
-- **Single-PR removal.** "remove from Purview…" at the bottom of a PR's ⋯ menu deletes everything Purview keeps for that PR. A watched repo may bring it back; "archive instead" in the confirm keeps it out.
+- **Removing PRs from Purview.** "remove from Purview…" in a PR's ⋯ menu, the trash button on an archived row and Remove in the selection bar delete everything Purview keeps for those PRs. A watched repo may bring a PR back; "archive instead" in the confirm keeps it out.
 - **Pickup status on notes for agents.** A note's card in the comments panel says when no agent has picked it up yet, or that you edited it since one did.
 - **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it and when. It reads the repo's Local checkout, set in the repo's settings.
 - **Editing a unit's title and description.** The pencil at the bottom right of an open unit's brief lets you rewrite its title and description; Enter or ⌘↵ saves, Esc cancels.

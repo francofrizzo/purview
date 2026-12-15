@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { errorText } from "./errors";
 import {
   useMutation,
   useQueries,
@@ -304,6 +305,46 @@ export function useDeletePr(key: string) {
         qc.removeQueries({ queryKey: k });
       }
       qc.removeQueries({ queryKey: ["line-changes", key] });
+      void qc.invalidateQueries({ queryKey: qk.prs });
+      void qc.invalidateQueries({ queryKey: qk.repos });
+    },
+  });
+}
+
+/** What removing several PRs did: the ones gone, and each refusal with the server's reason. */
+export interface PrsRemoval {
+  removed: string[];
+  failed: { key: string; message: string }[];
+}
+
+/**
+ * Remove several PRs from Purview, one request each so a refusal (an analysis
+ * running on one) leaves the others removed.
+ */
+export function useDeletePrs() {
+  const qc = useQueryClient();
+  return useMutation<PrsRemoval, Error, string[]>({
+    mutationFn: async (keys) => {
+      const result: PrsRemoval = { removed: [], failed: [] };
+      for (const key of keys) {
+        try {
+          await api.deletePr(key);
+          result.removed.push(key);
+        } catch (err) {
+          result.failed.push({ key, message: errorText(err) || (err as Error).message });
+        }
+      }
+      return result;
+    },
+    onSuccess: ({ removed }) => {
+      for (const key of removed) {
+        for (const k of [qk.pr(key), qk.comments(key), qk.review(key), qk.analysisJob(key), qk.staleness(key), qk.amp(key)]) {
+          qc.removeQueries({ queryKey: k });
+        }
+        qc.removeQueries({ queryKey: ["line-changes", key] });
+      }
+    },
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.prs });
       void qc.invalidateQueries({ queryKey: qk.repos });
     },
