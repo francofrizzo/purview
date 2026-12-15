@@ -557,9 +557,8 @@
   /* Line history on hover (LineBlame): one annotation over the hovered row's
      end, drawn outside the virtualized rows so none of them changes height. */
   .line-blame {
-    font-family: var(--font-ui);
+    font-family: var(--font-code);
     font-size: calc(var(--code-font-size) - 1px);
-    font-style: italic;
     color: var(--fg-faint);
     white-space: nowrap;
     padding-right: 4px;
