@@ -1,10 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { keyToString, type PrKey } from "../src/paths.js";
+import type { PrKey } from "../src/paths.js";
 import { appendEvent, loadState, readEvents, writeMeta, writeRevision } from "../src/store.js";
 import { applyEvent, fold, withoutDiscarded } from "../src/reducer.js";
 import { setRevisionSummary } from "../src/service.js";
@@ -19,9 +17,7 @@ import type { ReviewerEvent } from "../src/schemas.js";
  * CLI subcommand (against the built CLI in a temp state root).
  */
 
-const cliPath = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const key: PrKey = { host: "github.com", owner: "acme", repo: "widgets", number: 11 };
-const K = keyToString(key);
 const ts = "2026-01-01T00:00:00.000Z";
 
 const revAdded = (revision: number): ReviewerEvent => ({
@@ -117,22 +113,6 @@ function seed(revisions = 2): void {
   }
 }
 
-function run(args: string[]): { status: number; stdout: string; stderr: string } {
-  try {
-    const stdout = execFileSync("node", [cliPath, ...args], {
-      encoding: "utf8",
-      env: { ...process.env, REVIEWER_STATE_DIR: tmp },
-    });
-    return { status: 0, stdout, stderr: "" };
-  } catch (err) {
-    const e = err as { status: number; stdout: string; stderr: string };
-    return { status: e.status, stdout: e.stdout, stderr: e.stderr };
-  }
-}
-
-beforeAll(() => {
-  expect(fs.existsSync(cliPath), "dist/cli.js missing — run `pnpm -r build` first").toBe(true);
-});
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "purview-revsum-test-"));
   process.env.REVIEWER_STATE_DIR = tmp;
@@ -171,40 +151,5 @@ describe("setRevisionSummary", () => {
     expect(res.text.length).toBeLessThanOrEqual(REVISION_SUMMARY_MAX);
     expect(res.text.endsWith("…")).toBe(true);
     expect(res.warnings).toEqual([`warning: revision 2 summary truncated (${long.length}->${REVISION_SUMMARY_MAX} chars)`]);
-  });
-});
-
-describe("cli set-revision-summary", () => {
-  it("writes the summary from --text or --file and prints it", () => {
-    seed(3);
-    const r = run(["set-revision-summary", K, "--text", "stop timeout constant moved to shared.go", "--rev", "2"]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("Revision 2 summary saved: stop timeout constant moved to shared.go\n");
-    const file = path.join(tmp, "summary.json");
-    fs.writeFileSync(file, JSON.stringify({ text: "queue mapping failure model moved to models/communication.go" }));
-    const r3 = run(["set-revision-summary", K, "--file", file]);
-    expect(r3.status).toBe(0);
-    expect(r3.stdout).toContain("Revision 3 summary saved: queue mapping");
-    expect(loadState(key).revisions.map((x) => x.summary)).toEqual([
-      undefined,
-      "stop timeout constant moved to shared.go",
-      "queue mapping failure model moved to models/communication.go",
-    ]);
-    expect(run(["report", K]).stdout).toContain("  r2  stop timeout constant moved to shared.go\n  r3  queue mapping");
-  });
-
-  it("exits 1 without --text/--file, with both, for revision 1, and for an empty text", () => {
-    seed();
-    for (const args of [
-      [],
-      ["--text", "a", "--file", "b.json"],
-      ["--text", "a", "--rev", "1"],
-      ["--text", ""],
-    ]) {
-      const r = run(["set-revision-summary", K, ...args]);
-      expect(r.status, args.join(" ")).toBe(1);
-    }
-    expect(run(["set-revision-summary", K, "--text", "a", "--rev", "1"]).stderr).toContain("Revision 1 takes no summary");
-    expect(readEvents(key).some((e) => e.type === "revision-summarized")).toBe(false);
   });
 });

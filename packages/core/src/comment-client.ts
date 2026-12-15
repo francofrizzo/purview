@@ -1,10 +1,10 @@
 import { keyToString, type PrKey } from "./paths.js";
 
 /**
- * The reviewer-state CLI's side of the draft-comment commands. Comments live
- * in the PR's comments.json, which the running Purview server owns; the CLI
- * never writes that file itself (two writers would race), it asks the server
- * over loopback HTTP instead. Everything here is pure except `callServer`.
+ * The CLI's side of the draft-comment commands, and where it finds the
+ * server. Comments live in the PR's comments.json, which the running Purview
+ * server owns; the CLI never writes that file itself (two writers would
+ * race), it asks the server over loopback HTTP instead (see client/api.ts).
  */
 
 /**
@@ -162,48 +162,4 @@ export function resolveBody(
   if (body === undefined) throw new Error("Pass the comment text with --body <text> or --body-file <path|->");
   if (body.trim() === "") throw new Error("The comment body is empty");
   return body.replace(/\s+$/, "");
-}
-
-/**
- * One request to the running server. Errors come back as the server's own
- * message; an unreachable server says so plainly (it is the likely failure:
- * the CLI works without a server for everything else).
- */
-export async function callServer<T>(
-  method: string,
-  url: string,
-  body?: unknown,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method,
-      headers: {
-        ...actorHeaders(env),
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-  } catch (err) {
-    const origin = new URL(url).origin;
-    throw new Error(
-      `Could not reach the Purview server at ${origin} (${(err as Error).message}). ` +
-        "Comment commands go through the running server; start it with `purview` " +
-        "(or set PURVIEW_PORT / PURVIEW_SERVER_URL if it runs elsewhere).",
-    );
-  }
-  const text = await res.text();
-  let json: unknown;
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    json = { detail: text };
-  }
-  if (!res.ok) {
-    const e = json as { error?: string; detail?: unknown };
-    const detail = typeof e.detail === "string" ? e.detail : undefined;
-    throw new Error(`${detail ?? e.error ?? `HTTP ${res.status}`} (HTTP ${res.status})`);
-  }
-  return json as T;
 }
