@@ -181,7 +181,7 @@ import {
   effectiveRepoPath,
   isRepoArchived,
 } from "./repo-config.js";
-import { agentView, checkAgentSelection, resolveAgent, resolveChatAgent } from "./repo-config.js";
+import { agentView, checkAgentSelection, effectiveAnalysisAgent, resolveAgent, resolveChatAgent } from "./repo-config.js";
 import { DEFAULT_HARNESS, getHarness, listedHarnessIds, registeredHarnessIds } from "./agent/registry.js";
 import { AnalysisLanguageSchema, EditorSelectionSchema, EXPERIMENT_IDS, generateLanToken, readConfig, writeConfig, type ReviewerConfig } from "./config.js";
 import { cachedCommitted, loadCommittedConfig } from "./team-config.js";
@@ -735,6 +735,14 @@ export function createApp(opts: AppOptions = {}): Hono {
       diff,
       meta,
       analysisJob: readJob(key, root),
+      // Who the next analysis would run on, so the banner names it before any run.
+      analysisHarness: (() => {
+        try {
+          return effectiveAnalysisAgent(key, root, { meta }).harness;
+        } catch {
+          return null;
+        }
+      })(),
       checkoutMismatch: checkout.mismatch ?? null,
       // Lets the header's "stacked on #n" chip link inside Purview when the
       // base PR is tracked here too, and out to GitHub otherwise.

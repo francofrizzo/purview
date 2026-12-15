@@ -4,6 +4,7 @@ import { TagChip, TagPopover } from "./TagPopover";
 import { Link, useNavigate } from "react-router-dom";
 import type { AnalysisJob, CommentAudience, PrDetail, RevisionInfo } from "../api/types";
 import { isJobLive } from "../api/types";
+import { useAgents } from "../api/hooks";
 import { AnalysisChip, AnalysisStatsPanel, analysisStats } from "./Analysis";
 import { AuthorAvatar } from "./AuthorAvatar";
 import { ChangeSize } from "./ChangeMix";
@@ -169,7 +170,8 @@ export function TopBar({
   const [tagOpen, setTagOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const closeStats = useCallback(() => setStatsOpen(false), []);
-  const stats = analysisStats(analysisJob);
+  const agents = useAgents().data;
+  const stats = analysisStats(analysisJob, agents);
   const importInputRef = useRef<HTMLInputElement>(null);
   const { meta, state } = detail;
   const live = isJobLive(analysisJob);

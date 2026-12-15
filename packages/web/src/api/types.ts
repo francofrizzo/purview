@@ -565,6 +565,8 @@ export interface AnalysisJob {
   error?: string;
   /** free-form one-liner the runner reports while working */
   progress?: string;
+  /** the harness the run is on, from when it starts */
+  harness?: string;
   /** started over: every unit is being replaced */
   fresh?: boolean;
   metrics?: AnalysisMetrics;
@@ -873,6 +875,8 @@ export interface PrDetail {
   files: FilesJson;
   diff: string;
   analysisJob?: AnalysisJob | null;
+  /** the harness the next analysis would run on; null when the config cannot run, absent on an older server */
+  analysisHarness?: string | null;
   /** `meta.basePr` is tracked in Purview too (so it can be linked in-app). */
   basePrTracked?: boolean;
   /** Pending review request for the user; `null` = none, absent = not looked up yet. */

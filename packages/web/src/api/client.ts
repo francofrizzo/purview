@@ -237,6 +237,7 @@ export interface WirePrDetail {
   diff: string;
   meta: PrMeta;
   analysisJob?: AnalysisJob | null;
+  analysisHarness?: string | null;
   basePrTracked?: boolean;
   reviewRequest?: ReviewRequest | null;
   analysisPending?: AnalysisPending | null;
@@ -367,6 +368,7 @@ export function adaptDetail(raw: WirePrDetail, key: string): PrDetail {
     files: { files: hydrateFiles(raw.files ?? [], raw.diff ?? "") },
     diff: raw.diff ?? "",
     analysisJob: raw.analysisJob ?? null,
+    analysisHarness: raw.analysisHarness,
     basePrTracked: raw.basePrTracked === true,
     // Explicit, like basePrTracked: absent stays absent ("not looked up yet").
     reviewRequest: raw.reviewRequest !== undefined ? raw.reviewRequest : raw.meta?.reviewRequest,

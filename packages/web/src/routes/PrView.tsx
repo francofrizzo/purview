@@ -1741,6 +1741,7 @@ export function PrView() {
       {showAnalysisBanner ? (
         <AnalysisBanner
           job={job}
+          configuredHarness={detail.analysisHarness ?? undefined}
           compact={!noLocalAnalysis}
           starting={startAnalysis.isPending}
           cancelling={cancelAnalysis.isPending}

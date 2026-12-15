@@ -1203,6 +1203,8 @@ export const AnalysisJobSchema = z.object({
   progress: z.string().optional(),
   /** asked to start over: the first-analysis flow, replacing every unit */
   fresh: z.boolean().optional(),
+  /** the harness the run is on, written as it starts so a running job can say who is working */
+  harness: z.string().optional(),
   metrics: AnalysisMetricsSchema.optional(),
 });
 export type AnalysisJob = z.infer<typeof AnalysisJobSchema>;

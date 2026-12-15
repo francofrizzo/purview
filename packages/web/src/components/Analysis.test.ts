@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentsInfo } from "../api/types";
 import { analysisStatsRows, archivedSkipText, isToolProgress, splitToolProgress } from "./Analysis";
 
 describe("analysisStatsRows", () => {
@@ -14,11 +15,11 @@ describe("analysisStatsRows", () => {
         reads: { filesJson: 0, diffPatch: 0, skill: 0, checkout: 0, other: 0 },
       }),
     ).toEqual([
-      ["Duration", "3.4 min"],
+      ["Duration", "3 min 24 s"],
       ["Turns", "20"],
       ["Cost at API prices", "$1.14"],
       ["Output tokens", "16.9k"],
-      ["Tool calls", "Bash 9 · Read 3 · Write 1"],
+      ["Tool calls", "Bash 9\nRead 3\nWrite 1"],
     ]);
   });
 
@@ -38,9 +39,32 @@ describe("analysisStatsRows", () => {
       },
     });
     expect(rows).toEqual([
-      ["Run", "refresh"],
       ["Model", "claude-opus-4-6 · high"],
+      ["Run", "refresh"],
       ["Turns", "3"],
+    ]);
+  });
+
+  it("names the agent and model as Settings does, and a short run in seconds", () => {
+    const agents = {
+      default: "claude-shared",
+      harnesses: [{ id: "claude-shared", name: "Claude Code", agentName: "Claude", models: [{ id: "sonnet", label: "Sonnet 5.5" }], efforts: [], defaults: { model: "sonnet", effort: "medium" }, capabilities: { resume: true, handoff: true } }],
+    } as AgentsInfo;
+    const rows = analysisStatsRows(
+      {
+        durationMs: 24_400,
+        toolCalls: {},
+        bash: { cli: 0, state: 0, grep: 0, sed: 0, other: 0 },
+        reads: { filesJson: 0, diffPatch: 0, skill: 0, checkout: 0, other: 0 },
+        run: { kind: "initial", harness: "claude-shared", model: "sonnet", resolvedModel: "claude-sonnet-5-5", effort: "medium" },
+      },
+      agents,
+    );
+    expect(rows).toEqual([
+      ["Agent", "Claude Code"],
+      ["Model", "Sonnet 5.5 · medium"],
+      ["Run", "initial"],
+      ["Duration", "24 s"],
     ]);
   });
 

@@ -11,7 +11,7 @@
 import type { RefObject } from "react";
 import { FloatingPanel } from "./FloatingPanel";
 import { useAgentName } from "../api/hooks";
-import type { AnalysisJob, AnalysisMetrics } from "../api/types";
+import type { AgentsInfo, AnalysisJob, AnalysisMetrics } from "../api/types";
 import { capitalized } from "../lib/agentSelection";
 import { IconClose, IconRefresh, IconSpinner, IconWarning } from "./icons";
 import { UiText } from "./UiText";
@@ -37,28 +37,43 @@ function toneFor(status: AnalysisJob["status"]): { fg: string; bg: string } {
   }
 }
 
-/** Rows of the stats popover; a row whose value is unknown is left out. */
-export function analysisStatsRows(m: AnalysisMetrics): [string, string][] {
+/** "24 s", "3 min 24 s" */
+function formatDuration(ms: number): string {
+  const total = Math.round(ms / 1000);
+  const min = Math.floor(total / 60);
+  const sec = total % 60;
+  return min === 0 ? `${sec} s` : sec === 0 ? `${min} min` : `${min} min ${sec} s`;
+}
+
+/**
+ * Rows of the stats popover; a row whose value is unknown is left out. With
+ * `agents`, the agent and model read as Settings names them ("Sonnet 5.5"),
+ * not as ids; a model the list no longer has keeps its id.
+ */
+export function analysisStatsRows(m: AnalysisMetrics, agents?: AgentsInfo): [string, string][] {
   const rows: [string, string][] = [];
   const run = m.run;
-  if (run?.kind) rows.push(["Run", run.kind]);
-  const model = run?.resolvedModel ?? run?.model;
+  const manifest = run?.harness ? agents?.harnesses.find((h) => h.id === run.harness) : undefined;
+  if (run?.harness) rows.push(["Agent", manifest?.name ?? run.harness]);
+  const model =
+    manifest?.models.find((x) => x.id === run?.model || x.id === run?.resolvedModel)?.label ?? run?.resolvedModel ?? run?.model;
   if (model) rows.push(["Model", run?.effort ? `${model} · ${run.effort}` : model]);
-  if (m.durationMs !== undefined) rows.push(["Duration", `${(m.durationMs / 60_000).toFixed(1)} min`]);
+  if (run?.kind) rows.push(["Run", run.kind]);
+  if (m.durationMs !== undefined) rows.push(["Duration", formatDuration(m.durationMs)]);
   if (m.turns !== undefined) rows.push(["Turns", String(m.turns)]);
   if (m.costUsd !== undefined) rows.push(["Cost at API prices", `$${m.costUsd.toFixed(2)}`]);
   if (m.usage?.output !== undefined) rows.push(["Output tokens", `${(m.usage.output / 1000).toFixed(1)}k`]);
   const tools = Object.entries(m.toolCalls)
     .sort((a, b) => b[1] - a[1])
     .map(([name, n]) => `${name} ${n}`)
-    .join(" · ");
+    .join("\n");
   if (tools) rows.push(["Tool calls", tools]);
   return rows;
 }
 
 /** A finished analysis's run stats; none for a job from before they were recorded. */
-export function analysisStats(job?: AnalysisJob | null): [string, string][] {
-  return job?.status === "done" && job.metrics ? analysisStatsRows(job.metrics) : [];
+export function analysisStats(job?: AnalysisJob | null, agents?: AgentsInfo): [string, string][] {
+  return job?.status === "done" && job.metrics ? analysisStatsRows(job.metrics, agents) : [];
 }
 
 /** The run stats, opened from the PR's ⋯ menu. */
@@ -72,15 +87,15 @@ export function AnalysisStatsPanel({
   onClose: () => void;
 }) {
   return (
-    <FloatingPanel anchorRef={anchorRef} onClose={onClose} label="Analysis run stats" className="w-60 p-2">
+    <FloatingPanel anchorRef={anchorRef} onClose={onClose} label="Analysis run stats" className="w-72 p-2">
       <table className="w-full text-2xs tabular-nums">
         <tbody>
           {rows.map(([label, value]) => (
             <tr key={label}>
-              <td className="py-0.5 pr-3 align-top" style={{ color: "var(--fg-faint)" }}>
+              <td className="whitespace-nowrap py-0.5 pr-4 align-top" style={{ color: "var(--fg-faint)" }}>
                 <UiText>{label}</UiText>
               </td>
-              <td className="py-0.5 text-right" style={{ color: "var(--fg-muted)" }}>
+              <td className="whitespace-pre-line break-words py-0.5 text-right" style={{ color: "var(--fg-muted)" }}>
                 {value}
               </td>
             </tr>
@@ -255,6 +270,7 @@ export function AnalysisBanner({
   onAnalyze,
   onCancel,
   onDismiss,
+  configuredHarness,
 }: {
   job?: AnalysisJob | null;
   starting: boolean;
@@ -265,12 +281,14 @@ export function AnalysisBanner({
   onCancel: () => void;
   /** compact and failed only: hide the line until the next run */
   onDismiss?: () => void;
+  /** the harness the next analysis would run on, for the text before any run */
+  configuredHarness?: string;
 }) {
   const status = job?.status;
   const live = status === "queued" || status === "running";
   const failed = status === "failed";
-  // The harness of the last run on record; the default one before any.
-  const agentName = useAgentName(job?.metrics?.run?.harness);
+  // A live run names the agent it runs on; otherwise the one the next run would use.
+  const agentName = useAgentName(live ? (job?.harness ?? configuredHarness) : (configuredHarness ?? job?.metrics?.run?.harness));
   const tone = failed ? "var(--risk)" : live ? "var(--accent)" : "var(--fg)";
   const title = live
     ? status === "queued"

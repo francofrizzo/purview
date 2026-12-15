@@ -555,6 +555,11 @@ async function runOne(slot: Slot, opts: AnalyzeOptions): Promise<void> {
     return;
   }
   const harness = getHarness(agent.harness);
+  // Said before anything runs, so the banner names the agent doing the work.
+  {
+    const latest = readJob(key, root);
+    if (latest) writeJob(key, { ...latest, harness: harness.manifest.id }, root);
+  }
   // Resolved per run, not at set time: the managed checkout is moved to this
   // revision's head, and (when that is unavailable) the worktree holding the
   // PR's branch may have been created or removed since the path was set. The

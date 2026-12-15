@@ -38,3 +38,21 @@ test("an action's result is a toast that can be closed; a confirm is a dialog", 
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test("the analysis card names the agent the analysis runs on", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("whats-new-close").click().catch(() => {});
+  // The fixture repo pins Claude for analyses; switch it to Codex there.
+  await page.getByTestId("repo-settings-github.com/acme/billing").click();
+  await page.getByTestId("analysis-harness-select").selectOption("codex");
+  await expect(page.getByTestId("analysis-harness-select")).toHaveValue("codex");
+  // In-app from here on: a reload would reset the mock's config.
+  await page.evaluate(() => {
+    history.pushState({}, "", "/pr/github.com/acme/billing/502");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  const card = page.locator("nav").getByTestId("analysis-banner");
+  await expect(card).toContainText("Run the analysis to have Codex read the diff");
+  await card.getByTestId("analysis-start").click();
+  await expect(card).toContainText("Codex is reading the diff");
+});

@@ -613,16 +613,18 @@ function applyAnalysisResult(key: string) {
 
 function runJob(key: string) {
   const revision = details[key]?.state.revision ?? 1;
+  const meta = details[key]?.meta;
+  const harness = meta ? resolveRepoAgent(`${meta.host}/${meta.owner}/${meta.repo}`, "analysis").harness : undefined;
   const startedAt = new Date().toISOString();
   emitJob(key, { revision, status: "queued", startedAt });
   clearJobTimers(key);
 
   schedule(key, 700, () =>
-    emitJob(key, { revision, status: "running", startedAt, progress: PROGRESS_STEPS[0] }),
+    emitJob(key, { revision, status: "running", startedAt, progress: PROGRESS_STEPS[0], harness }),
   );
   PROGRESS_STEPS.slice(1).forEach((progress, i) => {
     schedule(key, 1600 + i * 1100, () =>
-      emitJob(key, { revision, status: "running", startedAt, progress }),
+      emitJob(key, { revision, status: "running", startedAt, progress, harness }),
     );
   });
   schedule(key, 1600 + PROGRESS_STEPS.length * 1100, () => {
@@ -637,7 +639,24 @@ function runJob(key: string) {
       return;
     }
     applyAnalysisResult(key);
-    emitJob(key, { revision, status: "done", startedAt, finishedAt: new Date().toISOString() });
+    const agent = meta ? resolveRepoAgent(`${meta.host}/${meta.owner}/${meta.repo}`, "analysis") : undefined;
+    emitJob(key, {
+      revision,
+      status: "done",
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      // What the run stats in the ⋯ menu show.
+      metrics: {
+        durationMs: 224_900,
+        turns: 38,
+        ...(harness === "codex" ? {} : { costUsd: 4.39 }),
+        usage: { output: 18_200 },
+        toolCalls: { review_diff: 7, read_code: 12, search_code: 4, write_units: 1 },
+        bash: { cli: 0, state: 0, grep: 0, sed: 0, other: 0 },
+        reads: { filesJson: 0, diffPatch: 0, skill: 0, checkout: 0, other: 0 },
+        run: { kind: "refresh", harness, model: agent?.model, effort: agent?.effort },
+      },
+    });
   });
 }
 
@@ -1245,6 +1264,7 @@ export const mockApi = {
     }
     if (target === detail) recomputeFileRollups();
     target.analysisJob = jobs[key] ?? null;
+    target.analysisHarness = resolveRepoAgent(`${target.meta.host}/${target.meta.owner}/${target.meta.repo}`, "analysis").harness;
     const basePr = target.meta.basePr;
     const { host, owner, repo } = target.meta;
     target.basePrTracked =
