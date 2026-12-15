@@ -475,6 +475,9 @@ describe("what commands print", () => {
     const w = await run(["analysis", "write", K, "--file", "a.json"], () => text("Analysis set for revision 2: 0 units covering 0 hunks\n"), { files });
     expect(w.calls[0]).toMatchObject({ method: "POST", path: `/api/prs/${EK}/analysis/import`, query: { format: "text" }, body: { summary: "S", units: [] } });
     expect(w.stdout).toBe("Analysis set for revision 2: 0 units covering 0 hunks\n");
+    const invalid = await run(["analysis", "write", K, "--file", "a.json"], () =>
+      json({ error: "validation_error", detail: [{ path: ["units", 0, "summary"], message: "Required" }] }, 400), { files });
+    expect(invalid.stderr).toBe("error: validation_error: units.0.summary: Required (HTTP 400)\n");
     const busy = await run(["analysis", "write", K, "--file", "a.json"], () => json({ error: "analysis_in_progress", detail: "An analysis is currently running" }, 409), { files });
     expect(busy.stderr).toBe("error: An analysis is currently running (HTTP 409)\n");
     const s = await run(["analysis", "shape", K, "--file", "s.json"], () => text("Shape for revision 2: no file notes\n"), { files });

@@ -144,7 +144,13 @@ export class Api {
     }
     if (!res.ok) {
       const e = (json ?? {}) as { error?: string; detail?: unknown };
-      const detail = typeof e.detail === "string" ? e.detail : undefined;
+      // A validation error's detail is the schema's issues: name each field.
+      const issues = Array.isArray(e.detail)
+        ? (e.detail as { path?: unknown[]; message?: string }[])
+            .map((i) => `${(i.path ?? []).join(".") || "body"}: ${i.message ?? "invalid"}`)
+            .join("; ")
+        : undefined;
+      const detail = typeof e.detail === "string" ? e.detail : issues ? `${e.error ?? "invalid"}: ${issues}` : undefined;
       const message = detail ?? e.error ?? (text.trim() || `HTTP ${res.status}`);
       throw new ApiError(`${message} (HTTP ${res.status})`, res.status, e.error, message);
     }
