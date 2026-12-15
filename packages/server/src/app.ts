@@ -201,6 +201,7 @@ import { scheduleReviewRequestRefresh, type RefreshDeps } from "./review-request
 import { fileLinesAtHead } from "./file-content.js";
 import { blameFile } from "./blame.js";
 import { agentSkillRoutes } from "./agent-skill.js";
+import { skillInstallRoutes } from "./skill-install.js";
 import { sinceLastReview } from "./since-review.js";
 
 export const DEFAULT_PORT = 4779;
@@ -236,6 +237,10 @@ export interface AppOptions {
    * `git ls-remote` runner and clock.
    */
   updateChecker?: UpdateChecker | false;
+  /** The home whose ~/.claude, ~/.codex and ~/.agents Settings installs the skill into; tests pass a temp dir. */
+  skillHome?: string;
+  /** The skill those installs copy; defaults to agentSkillDir(). */
+  skillSource?: string;
 }
 
 const isYou = (author: string | undefined, login: string | null | undefined): boolean =>
@@ -493,7 +498,9 @@ export function createApp(opts: AppOptions = {}): Hono {
     return c.json({ error: httpErr.message, detail: httpErr.detail }, httpErr.status as 400);
   });
 
-  app.route("/api/skill", agentSkillRoutes(port));
+  // Ahead of the read-only files: their catch-all would answer /targets.
+  app.route("/api/skill", skillInstallRoutes({ port, home: opts.skillHome, source: opts.skillSource }));
+  app.route("/api/skill", agentSkillRoutes(port, opts.skillSource));
 
   /* -------------------------------------------------------------- PR list */
 

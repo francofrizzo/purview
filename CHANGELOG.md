@@ -11,6 +11,8 @@ app, not for git: say what changed in the review, not which file moved.
 - **Pickup status on notes for agents.** A note's card in the comments panel says when no agent has picked it up yet, or that you edited it since one did.
 - **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it and when. It reads the repo's Local checkout, set in the repo's settings.
 - **Editing a unit's title and description.** The pencil at the bottom right of an open unit's brief lets you rewrite its title and description; Enter or ⌘↵ saves, Esc cancels.
+- **Skill install in Settings.** Install and Update in Settings → Coding agents put the Purview skill in Claude Code, Codex or ~/.agents. Each row says whether its copy is up to date, and the buttons work only on the Mac running Purview.
+- **Fix:** drafts that Codex or another agent leaves through the Purview skill carry that agent's name instead of Claude Code's.
 
 ## 2026.12.15.1
 

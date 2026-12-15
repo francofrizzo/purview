@@ -70,6 +70,8 @@ import type {
   ChangelogEntry,
   VersionInfo,
   SkillManifest,
+  SkillTarget,
+  SkillTargets,
   CommentAudience,
   PublishCommentResult,
   DiffSize,
@@ -880,7 +882,29 @@ let ampStatus: AmpStatus = {
   sending: false,
 };
 
+/** The skill's home targets in the mock: one up to date, one older, one with no folder. */
+const MOCK_SKILL_REVISION = "0f3c9a1b7e2d";
+const mockSkillTargets: SkillTarget[] = [
+  { id: "claude", label: "Claude Code", dir: "/Users/dana/.claude/skills/purview", exists: true, installed: true, installedRevision: MOCK_SKILL_REVISION, current: true },
+  { id: "codex", label: "Codex", dir: "/Users/dana/.codex/skills/purview", exists: true, installed: true, installedRevision: "7a1e44c09b3d", current: false },
+  { id: "agents", label: "Other agents (~/.agents)", dir: "/Users/dana/.agents/skills/purview", exists: false, installed: false, installedRevision: null, current: false },
+];
+
 export const mockApi = {
+  async getSkillTargets(): Promise<SkillTargets> {
+    await delay(40);
+    return { revision: MOCK_SKILL_REVISION, targets: structuredClone(mockSkillTargets) };
+  },
+
+  async installSkill(ids: SkillTarget["id"][]): Promise<SkillTargets> {
+    await delay(150);
+    for (const t of mockSkillTargets) {
+      if (!ids.includes(t.id)) continue;
+      Object.assign(t, { exists: true, installed: true, installedRevision: MOCK_SKILL_REVISION, current: true });
+    }
+    return { revision: MOCK_SKILL_REVISION, targets: structuredClone(mockSkillTargets) };
+  },
+
   async getSkillManifest(): Promise<SkillManifest> {
     return {
       name: "purview",

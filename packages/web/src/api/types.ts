@@ -1650,6 +1650,26 @@ export interface SkillManifest {
   installPrompt: string;
 }
 
+/** One place `purview skill install` puts the skill, as Settings lists it (GET /api/skill/targets). */
+export interface SkillTarget {
+  id: "claude" | "codex" | "agents";
+  label: string;
+  /** where the skill goes: `<home>/<.folder>/skills/purview` */
+  dir: string;
+  /** the agent's own folder (`~/.claude`, …) is there */
+  exists: boolean;
+  /** a SKILL.md is in `dir` */
+  installed: boolean;
+  installedRevision: string | null;
+  /** at the revision this server serves */
+  current: boolean;
+}
+
+export interface SkillTargets {
+  revision: string;
+  targets: SkillTarget[];
+}
+
 export interface PickedUp { at: string; by: string }
 export interface PreviousPickup extends PickedUp { body: string }
 

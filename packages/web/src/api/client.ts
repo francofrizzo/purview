@@ -86,6 +86,8 @@ import type {
   ToolKind,
   VersionInfo,
   SkillManifest,
+  SkillTarget,
+  SkillTargets,
   AmpStatus,
   BlameResponse,
 } from "./types";
@@ -597,6 +599,16 @@ export const api = {
   async getSkillManifest(): Promise<SkillManifest> {
     if (MOCK) return mockApi.getSkillManifest();
     return request<SkillManifest>("/skill/manifest.json");
+  },
+
+  async getSkillTargets(): Promise<SkillTargets> {
+    if (MOCK) return mockApi.getSkillTargets();
+    return request<SkillTargets>("/skill/targets");
+  },
+
+  async installSkill(targets: SkillTarget["id"][]): Promise<SkillTargets> {
+    if (MOCK) return mockApi.installSkill(targets);
+    return post<SkillTargets>("/skill/install", { targets });
   },
 
   async getVersion(): Promise<VersionInfo> {

@@ -183,7 +183,8 @@ it was deleted. `purview notes <key> --peek` reads without marking.
 ## Comments and drafts for the coding agent
 
 These routes are yours; the plain `/comments` routes are not. Writes name you with
-`agent`, a lowercase id (`claude-code`); it becomes a new draft's `author: {agent}`
+`agent`, your own lowercase id (`claude-code`, `codex`, `amp`…; the examples below
+use `claude-code`, put yours); it becomes a new draft's `author: {agent}`
 and an edit's `lastEditedBy`. Any draft can be edited or deleted, the reader's too; the
 server refuses a comment that is pushed or submitted. Nothing here publishes: a draft
 waits in Purview until the user sends it.

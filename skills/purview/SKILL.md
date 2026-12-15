@@ -72,7 +72,7 @@ key() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]
 | Discard a revision fetched mid-rebase | `POST $P/prs/<key>/revisions/<n>/discard` |
 | The PR's local comments, drafts included | `GET $P/prs/<key>/agent/comments` |
 | GitHub threads and reviews, as last fetched | `GET $P/prs/<key>/agent/threads` (`?only=unresolved`, `?path=src/x.ts`) |
-| Leave a draft comment | `POST $P/prs/<key>/agent/drafts` with `{"agent": "claude-code", "file": …, "line": …, "body": …}` |
+| Leave a draft comment | `POST $P/prs/<key>/agent/drafts` with `{"agent": "<your id>", "file": …, "line": …, "body": …}` |
 | Edit, move or delete a draft | `PATCH` (`body`, `audience`) / `DELETE $P/prs/<key>/agent/drafts/<id>` with your `agent` |
 | Notes the reviewer left for you | `purview notes <key> --wait` (or `POST $P/prs/<key>/agent-notes/pickup` with `{ "agent": "<your name>", "wait": 30 }` in a loop) |
 | Tracked repos | `GET $P/repos` |
@@ -83,7 +83,7 @@ interpreting a response you have not seen before.
 ## How to behave
 
 **Adding a PR analyzes it.** `POST /api/prs` tracks the PR and starts an analysis run
-on the user's own Claude account, which is what the user expects: say that the PR was
+on the agent and account the user picked in Purview's settings, which is what the user expects: say that the PR was
 added and that its analysis started. Append `?analyze=false` only when the user says
 not to analyze it (or to "just track" it); then offer to start the run later. `refresh`
 works the same way: a new revision triggers a run when the PR is not archived. Never
@@ -128,7 +128,7 @@ review, `submitted` and public) and `author` (absent or `"you"` for the reader,
 `{agent}` for an agent). `agent/threads` is Purview's copy of the GitHub threads and
 reviews; it never fetches GitHub, so say how old it is from `fetchedAt`, and suggest a
 refresh in Purview when it matters. Leave a draft only when the user asks for one, name
-yourself with `"agent": "claude-code"` on every write, and anchor it on a line of the
+yourself with `"agent"` on every write (your own lowercase id: `claude-code`, `codex`, `amp`…), and anchor it on a line of the
 current diff (`side` `RIGHT` for the new code, the default; `LEFT` for removed lines;
 `startLine` for a range; no `line` for the whole file). A reply to a GitHub thread
 takes `inReplyTo` with the thread's `id` and goes out with the reader's review. You may
@@ -193,7 +193,8 @@ progress.
 
 **"Leave a draft on line 40 of src/charge.ts saying the retry can double-charge"**
 `POST /api/prs/<key>/agent/drafts` with
-`{"agent": "claude-code", "file": "src/charge.ts", "line": 40, "body": "This retry can charge the customer twice: …"}`.
+`{"agent": "<your id>", "file": "src/charge.ts", "line": 40, "body": "This retry can charge the customer twice: …"}`
+(`claude-code` if you are Claude Code, `codex` if you are Codex).
 A 422 `comment_outside_diff` means line 40 is not in the diff: say so and offer the
 nearest changed line. Reply with the draft's position and that it waits in Purview
 for them to send.

@@ -10,8 +10,11 @@ import {
   useSaveGlobalConfig,
   useVersion,
   useSkillManifest,
+  useSkillTargets,
+  useInstallSkill,
 } from "../api/hooks";
-import type { AgentSelection, AgentsInfo, ResolvedAgent } from "../api/types";
+import type { AgentSelection, AgentsInfo, ResolvedAgent, SkillTarget } from "../api/types";
+import { HANDOFF_LAN_REASON, isLoopbackHostname } from "../lib/chatHandoff";
 import {
   editSelection,
   effortOptions,
@@ -1290,6 +1293,73 @@ function LoginListField({
   );
 }
 
+/** What one place holds, in a few words, and the colour it reads in. */
+function skillTargetState(t: SkillTarget): { text: string; color: string } {
+  if (t.installed && t.current) return { text: "Installed, up to date", color: "var(--ok)" };
+  if (t.installed) return { text: "Installed, older revision", color: "var(--warn)" };
+  if (!t.exists) return { text: `No ~/.${t.id} folder`, color: "var(--fg-faint)" };
+  return { text: "Not installed", color: "var(--fg-muted)" };
+}
+
+/**
+ * The skill's places in the server's home, each with what it holds and a
+ * button that installs or updates it there, as `purview skill install` does.
+ * Writes on the machine Purview runs on, so only from that machine.
+ */
+function SkillTargetList() {
+  const targets = useSkillTargets();
+  const install = useInstallSkill();
+  const loopback = isLoopbackHostname(window.location.hostname);
+  if (targets.error) return <p role="alert" style={{ color: "var(--risk)" }}>{errorText(targets.error)}</p>;
+  if (!targets.data) return <p style={{ color: "var(--fg-faint)" }}>loading…</p>;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-semibold" style={{ color: "var(--fg-muted)" }}>Install the skill</span>
+      <ul className="flex flex-col gap-1" data-testid="skill-targets">
+        {targets.data.targets.map((t) => {
+          const state = skillTargetState(t);
+          const busy = install.isPending && install.variables?.includes(t.id);
+          // An agent that is not set up here gets no folder made for it;
+          // ~/.agents is a shared convention any agent may read, so it may.
+          const reason = !loopback
+            ? HANDOFF_LAN_REASON
+            : t.current
+              ? `Already at revision ${t.installedRevision}`
+              : !t.exists && t.id !== "agents"
+                ? `${t.label} is not set up on this machine`
+                : null;
+          return (
+            <li key={t.id} className="flex items-center gap-3" data-testid={`skill-target-${t.id}`}>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span style={{ color: "var(--fg)" }}>{t.label}</span>
+                <span className="truncate font-mono" style={{ color: "var(--fg-faint)" }} data-tip={t.dir}>
+                  {t.dir}
+                </span>
+              </span>
+              <span data-testid={`skill-target-state-${t.id}`} style={{ color: state.color }}>
+                {state.text}
+              </span>
+              {/* A disabled button gets no pointer events: the reason sits on its wrapper. */}
+              <span data-tip={reason ?? undefined}>
+                <button
+                  type="button"
+                  className="btn w-[4.75rem] justify-center"
+                  data-testid={`skill-install-${t.id}`}
+                  disabled={reason !== null || install.isPending}
+                  onClick={() => install.mutate([t.id])}
+                >
+                  {busy ? "…" : t.installed ? "Update" : "Install"}
+                </button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {install.error ? <p role="alert" style={{ color: "var(--risk)" }}>{errorText(install.error)}</p> : null}
+    </div>
+  );
+}
+
 function CodingAgentsSection() {
   const manifest = useSkillManifest();
   const config = useGlobalConfig();
@@ -1301,7 +1371,8 @@ function CodingAgentsSection() {
       hint="The Purview skill lets your coding agent track, list, refresh and re-analyze PRs in Purview and read what the analysis found. It never writes your review."
     >
       <div className="flex flex-col gap-2 text-2xs">
-        <Field label="Paste into your coding agent">
+        <SkillTargetList />
+        <Field label="Any other agent: paste this into it">
           <textarea
             className="input font-mono !text-xs leading-5 resize-y"
             readOnly

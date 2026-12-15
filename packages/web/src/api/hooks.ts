@@ -61,6 +61,8 @@ import type {
   SyncResult,
   VersionInfo,
   SkillManifest,
+  SkillTarget,
+  SkillTargets,
   CommentAudience,
   PublishCommentResult,
   AmpStatus,
@@ -76,6 +78,7 @@ export const qk = {
   lan: ["lan"] as const,
   version: ["version"] as const,
   skillManifest: ["skill-manifest"] as const,
+  skillTargets: ["skill-targets"] as const,
   pr: (key: string) => ["pr", key] as const,
   comments: (key: string) => ["comments", key] as const,
   amp: (key: string) => ["amp", key] as const,
@@ -416,6 +419,20 @@ export function useSaveGlobalConfig() {
  */
 export function useSkillManifest() {
   return useQuery<SkillManifest>({ queryKey: qk.skillManifest, queryFn: api.getSkillManifest, retry: false, staleTime: 60_000 });
+}
+
+/** Where the skill can be installed in the server's home, and what each place holds. */
+export function useSkillTargets() {
+  return useQuery<SkillTargets>({ queryKey: qk.skillTargets, queryFn: api.getSkillTargets, retry: false });
+}
+
+/** Install or update the skill in the named places; answers with the list as it now stands. */
+export function useInstallSkill() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (targets: SkillTarget["id"][]) => api.installSkill(targets),
+    onSuccess: (data) => qc.setQueryData(qk.skillTargets, data),
+  });
 }
 
 export function useVersion() {

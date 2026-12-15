@@ -229,3 +229,99 @@ describe("skill refresh at startup", () => {
     expect(lines.map((line) => line.level)).toEqual(["warn"]);
   });
 });
+
+describe("skill install from Settings", () => {
+  let home: string;
+  let server: ReturnType<typeof createApp>;
+  beforeEach(() => {
+    home = path.join(temp, "home");
+    fs.mkdirSync(home);
+    server = createApp({
+      stateDir: path.join(temp, "state"),
+      webDist: path.join(temp, "__no-web-dist__"),
+      port: 4880,
+      autoAnalyze: false,
+      updateChecker: false,
+      reviewRequestRefresh: false,
+      skillHome: home,
+      skillSource: source,
+    });
+  });
+  const targets = async () => (await (await server.request("http://localhost:4880/api/skill/targets")).json()) as {
+    revision: string;
+    targets: { id: string; label: string; dir: string; exists: boolean; installed: boolean; installedRevision: string | null; current: boolean }[];
+  };
+  const install = (body: unknown, headers: Record<string, string> = {}, host = "localhost:4880") =>
+    server.request(`http://${host}/api/skill/install`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: `http://${host}`, ...headers },
+      body: JSON.stringify(body),
+    });
+
+  it("lists the three home targets with what is installed in each", async () => {
+    fs.mkdirSync(path.join(home, ".claude"));
+    runSkillCommand(["install", "--codex"], { port: 4880, home, cwd: temp, source, print: () => {} });
+    const stale = path.join(home, ".agents/skills/purview");
+    fs.mkdirSync(stale, { recursive: true });
+    fs.writeFileSync(path.join(stale, "SKILL.md"), "---\nname: purview\nrevision: 000000000000\n---\n");
+    const body = await targets();
+    expect(body.revision).toBe(skillRevision(source));
+    expect(body.targets).toEqual([
+      { id: "claude", label: "Claude Code", dir: path.join(home, ".claude/skills/purview"), exists: true, installed: false, installedRevision: null, current: false },
+      { id: "codex", label: "Codex", dir: path.join(home, ".codex/skills/purview"), exists: true, installed: true, installedRevision: skillRevision(source), current: true },
+      { id: "agents", label: "Other agents (~/.agents)", dir: stale, exists: true, installed: true, installedRevision: "000000000000", current: false },
+    ]);
+  });
+  it("installs and updates the named targets, and only those", async () => {
+    fs.mkdirSync(path.join(home, ".claude"));
+    const res = await install({ targets: ["claude"] });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Awaited<ReturnType<typeof targets>>;
+    expect(body.targets.map((t) => [t.id, t.current])).toEqual([["claude", true], ["codex", false], ["agents", false]]);
+    expect(fs.readFileSync(path.join(home, ".claude/skills/purview/references/api.md"), "utf8")).toBe("# API\n");
+    expect(fs.existsSync(path.join(home, ".codex"))).toBe(false);
+    fs.writeFileSync(path.join(source, "notes.txt"), "newer");
+    expect((await targets()).targets[0].current).toBe(false);
+    expect((await install({ targets: ["claude", "agents"] })).status).toBe(200);
+    const after = await targets();
+    expect(after.targets.map((t) => t.current)).toEqual([true, false, true]);
+  });
+  it.each([
+    [{ targets: [] }],
+    [{ targets: ["../evil"] }],
+    [{ targets: ["/tmp/evil"] }],
+    [{ targets: [".claude"] }],
+    [{}],
+    [null],
+  ])("accepts only target names, never a path: %j", async (body) => {
+    expect((await install(body)).status).toBe(400);
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+  it("refuses a request from the CLI or the chat", async () => {
+    for (const actor of ["you", "chat"]) {
+      expect((await install({ targets: ["agents"] }, { "X-Purview-Actor": actor })).status).toBe(403);
+    }
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+  it("refuses a LAN device", async () => {
+    const lan = createApp({
+      stateDir: path.join(temp, "state"),
+      webDist: path.join(temp, "__no-web-dist__"),
+      port: 4880,
+      autoAnalyze: false,
+      updateChecker: false,
+      reviewRequestRefresh: false,
+      lan: { token: "t".repeat(32), hosts: ["192.168.1.24"] },
+      skillHome: home,
+      skillSource: source,
+    });
+    const res = await lan.request("http://192.168.1.24:4880/api/skill/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://192.168.1.24:4880", "x-purview-token": "t".repeat(32) },
+      body: JSON.stringify({ targets: ["agents"] }),
+    });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe("loopback_only");
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+});
