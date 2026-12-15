@@ -129,6 +129,14 @@ describe("a stopped server", () => {
     );
   });
 
+  it("a server without the route (it answers with the app's page) is called out as older", async () => {
+    const r = await run(["pr", "show", K], () => new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=UTF-8" } }));
+    expect(r.code).toBe(1);
+    expect(r.stderr).toBe(
+      `error: The Purview running at http://127.0.0.1:4990 has no GET /api/prs/${EK}/report; it is probably older than this CLI. Restart it.\n`,
+    );
+  });
+
   it("a server error is printed with its own words and status", async () => {
     const r = await run(["pr", "show", K], () => json({ error: "not_found", detail: `${K} is not tracked` }, 404));
     expect(r.code).toBe(1);

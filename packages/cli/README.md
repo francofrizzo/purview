@@ -24,6 +24,18 @@ server at <http://localhost:4779>. Open it and paste a PR URL to start tracking 
 - `PURVIEW_STATE_DIR` — where PR state lives (default `~/.purview`).
 - `npx @francofrizzo/purview --onboard` — re-run the onboarding at any time.
 
+## Commands
+
+With the server running, `purview` does from the terminal what the app does: `purview pr
+list`, `purview pr add <url>`, `purview code show <pr> <hunk>`, `purview analysis start <pr>
+--wait`, `purview comment add …`, `purview review submit <pr> --approve --yes`, `purview chat
+<pr> "<message>"` and more. `purview help` lists them all; `purview <group> --help` explains
+one. A `<pr>` is its URL, `owner/repo#123`, or its key.
+
+- `purview skill install` installs the Purview skill for your coding agents (no server
+  needed); `purview skill status` shows where it is installed.
+- `purview notes <pr> --wait` hands your notes for agents to a coding agent.
+
 See the [full project README](https://github.com/francofrizzo/purview#readme) for the state
 directory layout, per-repo configuration, the review-unit model, and everything else this
 package doesn't repeat.

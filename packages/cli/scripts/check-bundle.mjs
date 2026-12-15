@@ -6,7 +6,7 @@
 //    require() inside an ESM bundle) must also define a real `require`, or the
 //    shim throws "Dynamic require of X is not supported" at runtime -- possibly
 //    only on a lazy code path, so this is checked statically for every bundle.
-// 2. dist/reviewer-state.js must actually start: run its --help.
+// 2. dist/reviewer-state.js and the purview commands must actually start: run their help.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist");
-const bundles = ["server.js", "reviewer-state.js"];
+const bundles = ["server.js", "reviewer-state.js", "purview-cli.js"];
 let failed = false;
 
 function fail(msg) {
@@ -54,6 +54,17 @@ if (!failed) {
     if (!prompt.includes("http://localhost:4880/api/skill/manifest.json")) fail("skill prompt missing configured port");
     const notesHelp = execFileSync(process.execPath, [server, "notes", "--help"], { encoding: "utf8", env });
     if (!notesHelp.includes("Usage: purview notes <pr>")) fail("notes command missing from bundle");
+    const help = execFileSync(process.execPath, [server, "help"], { encoding: "utf8", env });
+    if (!help.includes("Usage: purview <command>") || !help.includes("analysis")) fail(`purview help printed unexpected output:\n${help}`);
+    const cliHelp = execFileSync(process.execPath, [path.join(distDir, "purview-cli.js"), "pr", "--help"], { encoding: "utf8", env });
+    if (!cliHelp.includes("Usage: purview pr")) fail(`purview-cli.js pr --help printed unexpected output:\n${cliHelp}`);
+    // No server on that port: the friendly line, exit 1.
+    try {
+      execFileSync(process.execPath, [server, "pr", "list"], { encoding: "utf8", env: { ...env, PURVIEW_PORT: "4881" }, stdio: ["ignore", "pipe", "pipe"] });
+      fail("purview pr list without a server exited 0");
+    } catch (err) {
+      if (!String(err.stderr).includes("Purview isn't running on port 4881")) fail(`purview pr list without a server said:\n${err.stderr}`);
+    }
     execFileSync(process.execPath, [server, "skill", "install", "--dir", stateDir], { env });
     const shipped = path.join(distDir, "agent-skill");
     for (const file of fs.readdirSync(shipped, { recursive: true })) {

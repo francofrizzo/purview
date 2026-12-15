@@ -133,6 +133,15 @@ export class Api {
         json = undefined;
       }
     }
+    // A route this server does not have falls through to the web app's page:
+    // a server older than this CLI. Say so rather than print the page.
+    if (contentType.startsWith("text/html")) {
+      throw new ApiError(
+        `The Purview running at ${this.base} has no ${method} ${path}; it is probably older than this CLI. Restart it.`,
+        404,
+        "unknown_route",
+      );
+    }
     if (!res.ok) {
       const e = (json ?? {}) as { error?: string; detail?: unknown };
       const detail = typeof e.detail === "string" ? e.detail : undefined;

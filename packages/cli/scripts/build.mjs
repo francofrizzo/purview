@@ -2,7 +2,8 @@
 // Builds the artifacts that ship inside the @francofrizzo/purview tarball:
 //
 //   dist/server.js         - server+core, bundled+self-contained (ESM)
-//   dist/reviewer-state.js - the core CLI the skill shells out to, same deal
+//   dist/reviewer-state.js - the old CLI name, a shim onto the purview commands
+//   dist/purview-cli.js    - the purview commands that go through the server
 //   dist/agent-skill/      - a copy of skills/purview
 //   dist/skill/            - a copy of skills/pr-review (RUBRIC.md, WRITING.md: what the
 //                            analysis and chat prompts read)
@@ -76,10 +77,16 @@ await esbuild.build({
   entryPoints: { server: path.join(cliRoot, "src/entry.ts") },
 });
 
-console.log("[cli build] bundling core CLI -> dist/reviewer-state.js");
+console.log("[cli build] bundling core CLIs -> dist/reviewer-state.js, dist/purview-cli.js");
 await esbuild.build({
   ...sharedOptions,
-  entryPoints: { "reviewer-state": path.join(repoRoot, "packages/core/src/cli.ts") },
+  entryPoints: {
+    // the old name, a shim onto the purview commands for one release
+    "reviewer-state": path.join(repoRoot, "packages/core/src/cli.ts"),
+    // the purview commands that go through the server, for the wrapper a
+    // handed-off coding session runs (skill-paths.ts `purviewCommand`)
+    "purview-cli": path.join(repoRoot, "packages/core/src/purview-cli.ts"),
+  },
 });
 
 console.log("[cli build] copying skills/pr-review -> dist/skill");
