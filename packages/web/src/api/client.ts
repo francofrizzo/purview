@@ -71,7 +71,6 @@ import type {
   AnalysisPending,
   ReviewEffort,
   ReviewEvent,
-  RepoPathResult,
   ReviewStatus,
   ReanchorResult,
   ReviewUnit,
@@ -549,7 +548,7 @@ export const api = {
     audience: CommentAudience | null,
   ): Promise<{ effective: CommentAudience; override: CommentAudience | null }> {
     if (MOCK) return mockApi.setPrCommentAudience(key, audience);
-    return post(`/prs/${encodeKey(key)}/comment-audience`, { audience });
+    return put(`/prs/${encodeKey(key)}/comments/audience`, { audience });
   },
 
   async setArchived(key: string, archived: boolean): Promise<void> {
@@ -1063,27 +1062,27 @@ export const api = {
 
   async getAnalysisJob(key: string): Promise<AnalysisJob | null> {
     if (MOCK) return mockApi.getAnalysisJob(key);
-    const res = await request<{ job: AnalysisJob | null }>(`/prs/${encodeKey(key)}/analysis-job`);
+    const res = await request<{ job: AnalysisJob | null }>(`/prs/${encodeKey(key)}/analysis`);
     return res.job ?? null;
   },
 
   /** 409 when one is already queued or running — the caller surfaces that as-is. */
   async startAnalysis(key: string, opts: { fresh?: boolean } = {}): Promise<AnalysisJob> {
     if (MOCK) return mockApi.startAnalysis(key, opts);
-    const res = await post<{ job: AnalysisJob }>(`/prs/${encodeKey(key)}/analyze`, opts.fresh ? { fresh: true } : {});
+    const res = await post<{ job: AnalysisJob }>(`/prs/${encodeKey(key)}/analysis`, opts.fresh ? { fresh: true } : {});
     return res.job;
   },
 
   async cancelAnalysis(key: string): Promise<AnalysisJob> {
     if (MOCK) return mockApi.cancelAnalysis(key);
-    const res = await del<{ job: AnalysisJob }>(`/prs/${encodeKey(key)}/analyze`);
+    const res = await del<{ job: AnalysisJob }>(`/prs/${encodeKey(key)}/analysis`);
     return res.job;
   },
 
   /** Forget the "archived, so this revision wasn't analyzed" note. */
   async dismissAnalysisPending(key: string): Promise<void> {
     if (MOCK) return mockApi.dismissAnalysisPending(key);
-    await del(`/prs/${encodeKey(key)}/analysis-pending`);
+    await del(`/prs/${encodeKey(key)}/analysis/pending`);
   },
 
   /**
@@ -1161,13 +1160,13 @@ export const api = {
    */
   async shareAnalysisToPr(key: string): Promise<ShareAnalysisResult> {
     if (MOCK) return mockApi.shareAnalysisToPr(key);
-    return post<ShareAnalysisResult>(`/prs/${encodeKey(key)}/analysis/share-to-pr`);
+    return post<ShareAnalysisResult>(`/prs/${encodeKey(key)}/analysis/shared`);
   },
 
   /** Import the newest marked comment on the PR's own conversation tab. */
   async importAnalysisFromPr(key: string): Promise<ImportFromPrResult> {
     if (MOCK) return mockApi.importAnalysisFromPr(key);
-    return post<ImportFromPrResult>(`/prs/${encodeKey(key)}/analysis/import-from-pr`);
+    return post<ImportFromPrResult>(`/prs/${encodeKey(key)}/analysis/shared/import`);
   },
 
   /**
@@ -1181,11 +1180,6 @@ export const api = {
   },
 
   /* ------------------------------------------------------------------ chat */
-
-  async setRepoPath(key: string, path: string): Promise<RepoPathResult> {
-    if (MOCK) return mockApi.setRepoPath(key, path);
-    return post<RepoPathResult>(`/prs/${encodeKey(key)}/repo-path`, { path });
-  },
 
   async getChat(key: string): Promise<ChatState> {
     if (MOCK) return mockApi.getChat(key);

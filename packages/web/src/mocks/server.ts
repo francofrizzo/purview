@@ -51,7 +51,6 @@ import type {
   ReactionContent,
   ReactResult,
   ThreadsResponse,
-  RepoPathResult,
   RepoRemovalSummary,
   PrRemovalResult,
   RepoSummary,
@@ -724,7 +723,6 @@ function refuseIfKept(messages: ChatMessage[]) {
  * child to exit and the transcript to be written.
  */
 const liveTurns: Record<string, { stopped: boolean; done: Promise<ChatMessage | null> } | undefined> = {};
-const repoPaths: Record<string, string> = {};
 
 /**
  * In-memory stand-in for the one canonical `purview-analysis` comment on a
@@ -2332,19 +2330,6 @@ export const mockApi = {
   },
 
   /* ------------------------------------------------------------------ chat */
-
-  async setRepoPath(key: string, path: string): Promise<RepoPathResult> {
-    await delay(150);
-    const value = path.trim();
-    if (!value) throw new ApiError("invalid_path", 400, "A repo path is required");
-    repoPaths[key] = value;
-    return {
-      ok: true,
-      warning: value.startsWith("/")
-        ? undefined
-        : "That looks like a relative path; it is resolved against the server's working directory.",
-    };
-  },
 
   async getChat(key: string): Promise<ChatState> {
     await delay(60);

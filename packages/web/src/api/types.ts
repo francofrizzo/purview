@@ -556,7 +556,7 @@ export interface AnalysisMetrics {
   };
 }
 
-/** GET /api/prs/:key/analysis-job → `{ job }` (null when none was ever run). */
+/** GET /api/prs/:key/analysis → `{ job }` (null when none was ever run). */
 export interface AnalysisJob {
   revision: number;
   status: AnalysisJobStatus;
@@ -1365,12 +1365,6 @@ export interface ChatHandoff {
   contextPath: string;
 }
 
-/** POST /api/prs/:key/repo-path */
-export interface RepoPathResult {
-  ok: boolean;
-  warning?: string;
-}
-
 /* ------------------------------------------------- Purview-to-Purview share */
 
 /**
@@ -1438,7 +1432,7 @@ export interface ImportReviewsRequest {
 
 /* --------------------------------------------- PR-comment analysis sharing */
 
-/** POST /api/prs/:key/analysis/share-to-pr */
+/** POST /api/prs/:key/analysis/shared */
 /** Rides on POST /api/prs when adding imported a shared analysis for free. */
 export interface SharedAnalysisNote {
   author?: string;
@@ -1451,7 +1445,7 @@ export interface ShareAnalysisResult {
   updated: boolean;
 }
 
-/** POST /api/prs/:key/analysis/import-from-pr */
+/** POST /api/prs/:key/analysis/shared/import */
 export interface ImportFromPrResult {
   report: AnalysisImportReport;
   author?: string;
