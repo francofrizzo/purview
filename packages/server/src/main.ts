@@ -66,7 +66,9 @@ export async function main(opts: MainOptions = {}): Promise<void> {
     if (lan) void announceLan(lan.hosts, info.port, lan.token);
     // Skill copies `purview skill install` put in ~/.claude, ~/.codex or
     // ~/.agents follow the running Purview after an update. Never throws.
-    refreshInstalledSkills();
+    // A server on its own state dir (a test or dev instance) is not the one
+    // those agents talk to, so it leaves the home folder's copies alone.
+    if (!process.env.PURVIEW_STATE_DIR && !process.env.REVIEWER_STATE_DIR) refreshInstalledSkills();
     // A harness that lists its own models (Codex) asks once now, so a saved
     // choice of one of them resolves before anyone opens Settings. Never throws.
     for (const id of registeredHarnessIds()) void getHarness(id).refreshModels?.();
