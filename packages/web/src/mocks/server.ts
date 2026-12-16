@@ -53,6 +53,7 @@ import type {
   ThreadsResponse,
   RepoRemovalSummary,
   PrRemovalResult,
+  ArchivedCleanupResult,
   RepoSummary,
   RewindChatResult,
   ReviewEvent,
@@ -124,6 +125,14 @@ try {
   // No storage: the fixture stays as it is.
 }
 const list: PrListEntry[] = structuredClone(mockList);
+/**
+ * Mirrors meta.archivedAt: when each archived PR was archived. The fixture's
+ * #468 went 40 days ago; terraform-modules#61 has none (archived before
+ * Purview kept the date), so the cleanup leaves it alone.
+ */
+const archivedAt = new Map<string, string>([
+  ["github.com/acme/billing/468", new Date(Date.now() - 40 * 86_400_000).toISOString()],
+]);
 const drafts: DraftComment[] = structuredClone(mockDrafts);
 const pickedUpNote = drafts.find((c) => c.id === "draft-agent-1");
 if (pickedUpNote) pickedUpNote.pickedUp = { at: new Date(Date.now() - 5 * 60_000).toISOString(), by: "Claude Code" };
@@ -1044,8 +1053,47 @@ export const mockApi = {
     await delay(120);
     const entry = list.find((p) => p.key === key);
     if (!entry) throw new ApiError("not_found", 404, `No PR "${key}"`);
+    if (archived && !entry.archived) archivedAt.set(key, new Date().toISOString());
+    if (!archived) archivedAt.delete(key);
     entry.archived = archived;
     syncRepoCounts();
+  },
+
+  async cleanupArchivedPrs(body: { archivedBefore: string; dryRun: boolean }): Promise<ArchivedCleanupResult> {
+    await delay(120);
+    const cutoff = Date.parse(body.archivedBefore);
+    if (Number.isNaN(cutoff)) throw new ApiError("invalid_body", 400, "archivedBefore must be an ISO date");
+    const result: ArchivedCleanupResult = {
+      cutoff: new Date(cutoff).toISOString(),
+      removed: [],
+      skippedBusy: [],
+      skippedUndated: 0,
+      dryRun: body.dryRun,
+    };
+    const due: { key: string; title: string; archivedAt: string }[] = [];
+    for (const p of list) {
+      if (!p.archived) continue;
+      const at = archivedAt.get(p.key);
+      if (!at) {
+        result.skippedUndated++;
+        continue;
+      }
+      if (Date.parse(at) >= cutoff) continue;
+      if (isLive(jobs[p.key])) result.skippedBusy.push({ key: p.key, title: p.title ?? "", reason: "analysis" });
+      else if (liveTurns[p.key]) result.skippedBusy.push({ key: p.key, title: p.title ?? "", reason: "chat" });
+      else due.push({ key: p.key, title: p.title ?? "", archivedAt: at });
+    }
+    due.sort((a, b) => a.archivedAt.localeCompare(b.archivedAt));
+    for (const d of due) {
+      if (!body.dryRun) {
+        list.splice(list.findIndex((p) => p.key === d.key), 1);
+        delete details[d.key];
+        archivedAt.delete(d.key);
+      }
+      result.removed.push(d);
+    }
+    if (!body.dryRun) syncRepoCounts();
+    return result;
   },
 
   async deletePr(key: string): Promise<PrRemovalResult> {

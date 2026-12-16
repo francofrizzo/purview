@@ -1364,6 +1364,27 @@ export const mockList: PrListEntry[] = [
     addedAt: ago(26 * HOUR),
     archived: false,
   },
+  // Archived before Purview kept the date (no `archivedAt` in the mock server):
+  // the archived-PR cleanup leaves it alone.
+  {
+    key: "git.acme.dev/infra/terraform-modules/61",
+    meta: {
+      host: "git.acme.dev",
+      owner: "infra",
+      repo: "terraform-modules",
+      number: 61,
+      url: "https://git.acme.dev/infra/terraform-modules/pull/61",
+      title: "Split the VPC module into public and private subnets",
+    },
+    title: "Split the VPC module into public and private subnets",
+    unitCount: 0,
+    viewedHunks: 0,
+    totalHunks: 0,
+    state: "merged",
+    reviewDecision: "approved",
+    addedAt: ago(200 * DAY),
+    archived: true,
+  },
 ];
 
 /**
@@ -1448,7 +1469,7 @@ export const mockRepos: RepoSummary[] = [
     owner: "infra",
     repo: "terraform-modules",
     prCount: 1,
-    archivedCount: 0,
+    archivedCount: 1,
     hasLocalConfig: false,
     hasCommittedConfig: true,
     repoPath: null,

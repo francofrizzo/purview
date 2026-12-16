@@ -13,6 +13,7 @@ import { applyArchive, applyRepoArchive, stackOf } from "../lib/prList";
 import { stalenessPollInterval } from "../lib/staleness";
 import { normalizeTag } from "../lib/tags";
 import type {
+  ArchivedCleanupResult,
   AnalysisImportReport,
   AnalysisJob,
   Attachment,
@@ -336,15 +337,39 @@ export function useDeletePrs() {
       }
       return result;
     },
-    onSuccess: ({ removed }) => {
-      for (const key of removed) {
-        for (const k of [qk.pr(key), qk.comments(key), qk.review(key), qk.analysisJob(key), qk.staleness(key), qk.amp(key)]) {
-          qc.removeQueries({ queryKey: k });
-        }
-        qc.removeQueries({ queryKey: ["line-changes", key] });
-      }
-    },
+    onSuccess: ({ removed }) => forgetPrs(qc, removed),
     onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.prs });
+      void qc.invalidateQueries({ queryKey: qk.repos });
+    },
+  });
+}
+
+/** Drop a removed PR's own queries; the list and repos are invalidated apart. */
+function forgetPrs(qc: ReturnType<typeof useQueryClient>, keys: string[]): void {
+  for (const key of keys) {
+    for (const k of [qk.pr(key), qk.comments(key), qk.review(key), qk.analysisJob(key), qk.staleness(key), qk.amp(key)]) {
+      qc.removeQueries({ queryKey: k });
+    }
+    qc.removeQueries({ queryKey: ["line-changes", key] });
+  }
+}
+
+/**
+ * The archived-PR cleanup: `dryRun` only asks what would go (nothing to
+ * invalidate); the real run drops each removed PR's queries like
+ * `useDeletePrs`.
+ */
+export function useCleanupArchivedPrs() {
+  const qc = useQueryClient();
+  return useMutation<ArchivedCleanupResult, Error, { archivedBefore: string; dryRun: boolean }>({
+    mutationFn: (body) => api.cleanupArchivedPrs(body),
+    onSuccess: (result) => {
+      if (result.dryRun) return;
+      forgetPrs(qc, result.removed.map((r) => r.key));
+    },
+    onSettled: (_r, _e, body) => {
+      if (body.dryRun) return;
       void qc.invalidateQueries({ queryKey: qk.prs });
       void qc.invalidateQueries({ queryKey: qk.repos });
     },

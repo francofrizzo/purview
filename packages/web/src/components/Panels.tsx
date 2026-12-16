@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import type {
   AnalysisImportReport,
+  ArchivedCleanupResult,
   MigrationReport,
   ShareAnalysisResult,
   SyncResult,
 } from "../api/types";
-import { IconChevron, IconClose } from "./icons";
+import { IconChevron, IconClose, IconSpinner } from "./icons";
 import { Modal } from "./Modal";
 import { NOTICE_FADE_MS, Notice } from "./Notices";
 import { revisionFileChanges, revisionNoticeText } from "../lib/revisionNotice";
@@ -26,6 +27,8 @@ function ConfirmDialog({
   onCancel,
   danger = false,
   alternative,
+  actionDisabled = false,
+  actionHint,
   children,
 }: {
   title: string;
@@ -41,13 +44,16 @@ function ConfirmDialog({
   danger?: boolean;
   /** a gentler way out, offered between Cancel and the action */
   alternative?: { label: string; testId: string; disabled?: boolean; hint?: string; onClick: () => void };
+  /** nothing to act on yet (or here): the action stays, greyed, with `actionHint` saying why */
+  actionDisabled?: boolean;
+  actionHint?: string;
   children: ReactNode;
 }) {
   return (
     <Modal title={title} maxWidth={480} onClose={() => (busy ? undefined : onCancel())} testId={`${testId}-dialog`}>
-      <p className="text-xs leading-5" style={{ color: "var(--fg-muted)" }}>
+      <div className="text-xs leading-5" style={{ color: "var(--fg-muted)" }}>
         {children}
-      </p>
+      </div>
       {error ? (
         <p role="alert" className="mt-2 text-xs" style={{ color: "var(--risk)" }}>
           {error}
@@ -73,7 +79,8 @@ function ConfirmDialog({
           type="button"
           className={danger ? "btn" : "btn btn-primary"}
           data-testid={testId}
-          disabled={busy}
+          data-tip={actionHint}
+          disabled={busy || actionDisabled}
           style={danger ? { color: "var(--risk)", borderColor: "var(--risk)" } : undefined}
           onClick={onConfirm}
         >
@@ -511,6 +518,117 @@ export function RemovePrsConfirmPanel({
       <UiText>
         {`Deletes ${one ? "its" : "their"} analysis, what you have viewed, the chat, and any draft comments and notes for agents. It cannot be undone. Nothing on GitHub changes, and your own checkout is not touched. A PR in a watched repo may come back the next time it changes on GitHub; archiving keeps it out.`}
       </UiText>
+    </ConfirmDialog>
+  );
+}
+
+/** The archived-PR cleanup's windows: how long ago a PR was archived to go. */
+export const CLEANUP_WINDOWS = [
+  { id: "1w", label: "1 week", days: 7, months: 0 },
+  { id: "1m", label: "1 month", days: 0, months: 1 },
+  { id: "3m", label: "3 months", days: 0, months: 3 },
+  { id: "6m", label: "6 months", days: 0, months: 6 },
+] as const;
+export type CleanupWindow = (typeof CLEANUP_WINDOWS)[number]["id"];
+
+/**
+ * Removing every PR archived longer ago than a window, from the home's ⋯
+ * menu. The dry run behind `preview` answers what would go for the chosen
+ * window; the action removes exactly that, each as "Remove from Purview" does.
+ */
+export function ArchivedCleanupPanel({
+  window: chosen,
+  cutoffLabel,
+  preview,
+  checking,
+  removing,
+  error,
+  onWindow,
+  onConfirm,
+  onCancel,
+}: {
+  window: CleanupWindow;
+  /** the cutoff as the reader reads a date ("Nov 16") */
+  cutoffLabel: string;
+  /** the dry run for this window, once it answered */
+  preview: ArchivedCleanupResult | null;
+  checking: boolean;
+  removing: boolean;
+  error?: string | null;
+  onWindow: (w: CleanupWindow) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const n = preview?.removed.length ?? 0;
+  const prs = (k: number) => `${k} PR${k === 1 ? "" : "s"}`;
+  const radio =
+    "inline-flex h-6 items-center rounded px-2 text-xs transition-colors disabled:opacity-50 aria-[checked=true]:bg-[var(--accent-soft)] aria-[checked=true]:text-[var(--accent)] aria-[checked=false]:text-[var(--fg-muted)] aria-[checked=false]:hover:bg-[var(--bg-hover)]";
+  return (
+    <ConfirmDialog
+      error={error}
+      title="Clean up archived PRs"
+      action={n ? `Remove ${n}` : "Remove"}
+      busyAction="Removing…"
+      busy={removing}
+      danger
+      testId="cleanup-archived-confirm"
+      actionDisabled={checking || n === 0}
+      actionHint={checking ? undefined : n === 0 ? `No PR was archived before ${cutoffLabel}` : undefined}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <UiText>Archived longer ago than</UiText>
+        <span role="radiogroup" aria-label="Archived longer ago than" className="flex items-center gap-0.5">
+          {CLEANUP_WINDOWS.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              role="radio"
+              aria-checked={chosen === w.id}
+              className={radio}
+              data-testid={`cleanup-window-${w.id}`}
+              disabled={removing}
+              onClick={() => onWindow(w.id)}
+            >
+              <UiText>{w.label}</UiText>
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className="mt-3 flex min-h-5 items-center gap-1.5" data-testid="cleanup-archived-count" style={{ color: "var(--fg)" }}>
+        {checking && !preview ? (
+          <>
+            <IconSpinner width={11} height={11} style={{ color: "var(--fg-faint)" }} />
+            <UiText>Checking…</UiText>
+          </>
+        ) : (
+          <UiText>
+            {n ? `Removes ${prs(n)} archived before ${cutoffLabel}.` : `No PR was archived before ${cutoffLabel}.`}
+          </UiText>
+        )}
+      </div>
+      {preview?.skippedUndated ? (
+        <p className="mt-1" data-testid="cleanup-archived-undated">
+          <UiText>
+            {`${prs(preview.skippedUndated)} archived before Purview kept the date ${preview.skippedUndated === 1 ? "is" : "are"} left alone.`}
+          </UiText>
+        </p>
+      ) : null}
+      {preview?.skippedBusy.length ? (
+        <p className="mt-1" data-testid="cleanup-archived-busy">
+          <UiText>
+            {`Kept while busy: ${preview.skippedBusy
+              .map((b) => `${b.title || b.key} (${b.reason === "analysis" ? "analysis running" : "chat replying"})`)
+              .join(", ")}.`}
+          </UiText>
+        </p>
+      ) : null}
+      <p className="mt-3">
+        <UiText>
+          Each goes as Remove from Purview does: its analysis, chat and draft comments are deleted. Nothing on GitHub changes.
+        </UiText>
+      </p>
     </ConfirmDialog>
   );
 }

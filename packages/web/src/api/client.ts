@@ -63,6 +63,7 @@ import type {
   ThreadsResponse,
   RepoRemovalSummary,
   PrRemovalResult,
+  ArchivedCleanupResult,
   RepoSummary,
   RewindChatResult,
   ReviewDecision,
@@ -560,6 +561,12 @@ export const api = {
   async deletePr(key: string): Promise<PrRemovalResult> {
     if (MOCK) return mockApi.deletePr(key);
     return del<PrRemovalResult>(`/prs/${encodeKey(key)}`);
+  },
+
+  /** Remove every PR archived before the cutoff (or, with `dryRun`, list them); loopback only. */
+  async cleanupArchivedPrs(body: { archivedBefore: string; dryRun: boolean }): Promise<ArchivedCleanupResult> {
+    if (MOCK) return mockApi.cleanupArchivedPrs(body);
+    return post<ArchivedCleanupResult>(`/prs/cleanup`, body);
   },
 
   /* ----------------------------------------------------------- repos */

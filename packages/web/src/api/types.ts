@@ -710,6 +710,18 @@ export interface RepoSummary {
 }
 
 /** DELETE /api/prs/:key — what removing one PR dropped. */
+/** `POST /api/prs/cleanup`: every PR archived before `cutoff`, removed as `DELETE /api/prs/:key` would. */
+export interface ArchivedCleanupResult {
+  cutoff: string;
+  /** what went, or in a dry run what would go */
+  removed: { key: string; title: string; archivedAt: string }[];
+  /** archived before the cutoff but analysing or chatting right now: kept */
+  skippedBusy: { key: string; title: string; reason: "analysis" | "chat" }[];
+  /** archived before Purview kept the date: never removed */
+  skippedUndated: number;
+  dryRun: boolean;
+}
+
 export interface PrRemovalResult {
   ok: boolean;
   key: string;

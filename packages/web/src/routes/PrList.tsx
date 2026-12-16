@@ -13,11 +13,18 @@ import {
   useRefresh,
   useRenameTag,
   useRepos,
+  useCleanupArchivedPrs,
   useDeletePrs,
   useSetArchived,
   useVersion,
 } from "../api/hooks";
-import { RemovePrsConfirmPanel } from "../components/Panels";
+import {
+  ArchivedCleanupPanel,
+  CLEANUP_WINDOWS,
+  RemovePrsConfirmPanel,
+  type CleanupWindow,
+} from "../components/Panels";
+import { OverflowMenu } from "../components/OverflowMenu";
 import { isLoopbackHostname } from "../lib/chatHandoff";
 import type { ImportCandidate, ImportSource, PrListEntry, RepoSummary } from "../api/types";
 import { AuthorAvatar } from "../components/AuthorAvatar";
@@ -51,6 +58,7 @@ import {
   IconSpinner,
   IconTag,
   IconTrash,
+  IconMore,
   IconUnit,
   IconWarning,
 } from "../components/icons";
@@ -63,6 +71,7 @@ import { normalizeTag, TAG_COLORS, tagSlot } from "../lib/tags";
 import {
   filterRepoGroup,
   finishedPrs,
+  formatAbsoluteDate,
   formatAddedAt,
   formatFullTimestamp,
   groupPrsByRepo,
@@ -203,6 +212,7 @@ export function PrList() {
   const [removeKeys, setRemoveKeys] = useState<string[] | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const deletePrs = useDeletePrs();
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const closeRemove = () => {
     setRemoveKeys(null);
     setRemoveError(null);
@@ -369,6 +379,25 @@ export function PrList() {
               >
                 <IconSettings width={15} height={15} />
               </Link>
+              {/* The list's rare housekeeping, out of the button row like a PR's own ⋯. */}
+              <OverflowMenu
+                testId="home-overflow"
+                label="More actions"
+                buttonClassName={ICON_BUTTON}
+                trigger={<IconMore width={14} height={14} />}
+                items={[
+                  {
+                    label: "Clean up archived PRs…",
+                    icon: <IconTrash width={12} height={12} />,
+                    testId: "home-cleanup-archived",
+                    disabled: !onHost(),
+                    hint: onHost()
+                      ? "Remove from Purview every PR archived longer ago than a week, a month or more"
+                      : REMOVE_OFF_HOST,
+                    onClick: () => setCleanupOpen(true),
+                  },
+                ]}
+              />
             </div>
           </header>
 
@@ -577,6 +606,15 @@ export function PrList() {
             }
           />
         ) : null}
+        {cleanupOpen ? (
+          <ArchivedCleanup
+            onDone={(removed) => {
+              setPicked((current) => current.filter((k) => !removed.includes(k)));
+              setCleanupOpen(false);
+            }}
+            onCancel={() => setCleanupOpen(false)}
+          />
+        ) : null}
         {tagManyOpen && selectedPrs.length ? (
           <TagPopover
             prKey={selectedPrs[0].key}
@@ -593,6 +631,55 @@ export function PrList() {
       </TagContext.Provider>
      </RemoveContext.Provider>
     </ArchiveContext.Provider>
+  );
+}
+
+/** Where a cleanup window starts: that many days, or calendar months, back from `now`. */
+function cleanupCutoff(id: CleanupWindow, now = new Date()): Date {
+  const w = CLEANUP_WINDOWS.find((x) => x.id === id)!;
+  const d = new Date(now);
+  if (w.months) d.setMonth(d.getMonth() - w.months);
+  else d.setDate(d.getDate() - w.days);
+  return d;
+}
+
+/**
+ * The home ⋯ menu's "Clean up archived PRs…": a dry run per window picked,
+ * then the removal of exactly that cutoff. One cutoff per pick, so what the
+ * dialog counted is what goes.
+ */
+function ArchivedCleanup({ onDone, onCancel }: { onDone: (removed: string[]) => void; onCancel: () => void }) {
+  const [win, setWin] = useState<CleanupWindow>("1m");
+  const [cutoff, setCutoff] = useState(() => cleanupCutoff("1m").toISOString());
+  const preview = useCleanupArchivedPrs();
+  const removal = useCleanupArchivedPrs();
+  const { mutate: check } = preview;
+  useEffect(() => {
+    check({ archivedBefore: cutoff, dryRun: true });
+  }, [cutoff, check]);
+  // Only the answer for the window on screen; a slower one for the last pick is not it.
+  const answered = preview.data?.cutoff === cutoff ? preview.data : null;
+  const error = removal.error ?? preview.error;
+  return (
+    <ArchivedCleanupPanel
+      window={win}
+      cutoffLabel={formatAbsoluteDate(cutoff)}
+      preview={answered}
+      checking={!answered && !preview.error}
+      removing={removal.isPending}
+      error={error ? errorText(error) || error.message : null}
+      onWindow={(w) => {
+        setWin(w);
+        setCutoff(cleanupCutoff(w).toISOString());
+      }}
+      onConfirm={() =>
+        removal.mutate(
+          { archivedBefore: cutoff, dryRun: false },
+          { onSuccess: (result) => onDone(result.removed.map((r) => r.key)) },
+        )
+      }
+      onCancel={onCancel}
+    />
   );
 }
 
