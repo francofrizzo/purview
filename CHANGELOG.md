@@ -7,7 +7,7 @@ app, not for git: say what changed in the review, not which file moved.
 
 ## Unreleased
 
-- **Purview from the terminal.** `purview pr`, `analysis`, `comment`, `review`, `thread`, `chat` and `config` do what the app does while Purview runs, and every one has an API route under `/api/prs/<key>/…` for scripts. `purview help` lists the commands.
+- **The same Purview in the app, the terminal and the API.** Whatever you do in the app, from adding a PR to submitting the review, a `purview` command and an `/api` route do too, while Purview runs. `purview help` lists the commands.
 - **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it, when and in which commit. It reads the repo's local checkout.
 - **Removing PRs from Purview.** Remove from Purview… in a PR's ⋯ menu, the trash button on an archived row and Remove in the selection bar delete everything Purview keeps for those PRs; Archive instead keeps it all.
 - **Editing a unit's title and description.** The pencil at the bottom right of an open unit's brief rewrites its title and description.
