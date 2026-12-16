@@ -5,7 +5,7 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
-## Unreleased
+## 2026.12.16.1
 
 - **The same Purview in the app, the terminal and the API.** Whatever you do in the app, from adding a PR to submitting the review, a `purview` command and an `/api` route do too, while Purview runs. `purview help` lists the commands.
 - **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it, when and in which commit. It reads the repo's local checkout.
