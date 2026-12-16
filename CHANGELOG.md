@@ -5,7 +5,7 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
-## Unreleased
+## 2026.12.16.2
 
 - **Clean up archived PRs.** Clean up archived PRs… in the home page's ⋯ menu removes every PR archived longer ago than a week, a month, 3 months or 6 months, after showing how many will go. `purview pr cleanup` and `POST /api/prs/cleanup` do the same.
 - **Fix:** an analysis on Codex no longer sits for 30 minutes and ends in "Codex timed out" when the model stops answering. After 6 quiet minutes it starts again once, and the banner says so.
