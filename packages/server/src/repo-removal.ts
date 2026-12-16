@@ -3,8 +3,10 @@ import {
   deleteRepoState,
   keyToString,
   listPrs,
+  loadState,
   prDir,
   prExists,
+  readMeta,
   repoDir,
   repoKeyToString,
   stateRoot,
@@ -186,4 +188,85 @@ export function removePr(key: PrKey, root = stateRoot()): PrRemovalResult {
   clearStalenessCache(key, root);
   void pruneCheckouts(root).catch(() => undefined);
   return { key: keyToString(key), draftComments, pushedComments };
+}
+
+export interface ArchivedCleanupResult {
+  /** ISO: PRs archived before this go */
+  cutoff: string;
+  /** what went (or, in a dry run, what would go), oldest archive first */
+  removed: { key: string; title: string; archivedAt: string }[];
+  /** archived before the cutoff but analysing or chatting right now: kept */
+  skippedBusy: { key: string; title: string; reason: "analysis" | "chat" }[];
+  /** archived PRs with no `archivedAt` (archived before it was kept): never removed */
+  skippedUndated: number;
+  dryRun: boolean;
+}
+
+/**
+ * Remove every PR archived before `cutoff`, each exactly as `removePr` does.
+ * Only a PR's own `archived` flag counts: a PR that is hidden only because its
+ * repo is archived keeps its state (unarchiving the repo restores it as it
+ * was). Age is `meta.archivedAt`; a PR archived before that was kept has no
+ * date to judge, so it is left alone and counted. A busy PR is skipped, not
+ * a reason to refuse the rest. `onRemoved` runs after each removal, for the
+ * caller's caches.
+ */
+export function cleanupArchivedPrs(
+  cutoff: Date,
+  opts: { dryRun?: boolean; onRemoved?: (key: PrKey) => void } = {},
+  root = stateRoot(),
+): ArchivedCleanupResult {
+  const dryRun = opts.dryRun === true;
+  const due: { key: PrKey; title: string; archivedAt: string }[] = [];
+  const skippedBusy: ArchivedCleanupResult["skippedBusy"] = [];
+  let skippedUndated = 0;
+  for (const key of listPrs(root)) {
+    let meta;
+    try {
+      meta = readMeta(key, root);
+    } catch {
+      continue; // unreadable metadata: not ours to judge
+    }
+    if (meta.archived !== true) continue;
+    const at = meta.archivedAt ? Date.parse(meta.archivedAt) : NaN;
+    if (Number.isNaN(at)) {
+      skippedUndated++;
+      continue;
+    }
+    if (at >= cutoff.getTime()) continue;
+    let title = meta.title ?? "";
+    if (!title) {
+      try {
+        title = loadState(key, root).pr?.title ?? "";
+      } catch {
+        /* a title is only for the report */
+      }
+    }
+    if (isBusy(key)) skippedBusy.push({ key: keyToString(key), title, reason: "analysis" });
+    else if (chatBusy(key)) skippedBusy.push({ key: keyToString(key), title, reason: "chat" });
+    else due.push({ key, title, archivedAt: meta.archivedAt! });
+  }
+  due.sort((a, b) => a.archivedAt.localeCompare(b.archivedAt));
+  const removed: ArchivedCleanupResult["removed"] = [];
+  for (const d of due) {
+    const entry = { key: keyToString(d.key), title: d.title, archivedAt: d.archivedAt };
+    if (dryRun) {
+      removed.push(entry);
+      continue;
+    }
+    try {
+      removePr(d.key, root);
+    } catch (err) {
+      // Went busy (or went away) between the scan and now.
+      if (err instanceof HttpError && err.status === 409) {
+        skippedBusy.push({ key: entry.key, title: d.title, reason: chatBusy(d.key) ? "chat" : "analysis" });
+        continue;
+      }
+      if (err instanceof HttpError && err.status === 404) continue;
+      throw err;
+    }
+    opts.onRemoved?.(d.key);
+    removed.push(entry);
+  }
+  return { cutoff: cutoff.toISOString(), removed, skippedBusy, skippedUndated, dryRun };
 }

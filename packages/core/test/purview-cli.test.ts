@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolvePrArg, resolveRepoArg, nestedPatch, parseValue } from "../src/client/args.js";
+import { cutoffArg, resolvePrArg, resolveRepoArg, nestedPatch, parseValue } from "../src/client/args.js";
 import { queryString as queryStringFor } from "../src/client/api.js";
 import { runPurviewCli } from "../src/client/program.js";
 import { runReviewerState, translateLegacy, LEGACY_COMMANDS } from "../src/client/legacy.js";
@@ -78,6 +78,16 @@ async function run(
 }
 
 describe("PR and repo arguments", () => {
+  it("reads a cleanup window as days, weeks, calendar months or a local date", () => {
+    const now = new Date(2026, 11, 16, 15, 30);
+    expect(cutoffArg("30d", now)).toEqual(new Date(2026, 10, 16, 15, 30));
+    expect(cutoffArg("2w", now)).toEqual(new Date(2026, 11, 2, 15, 30));
+    expect(cutoffArg("3m", now)).toEqual(new Date(2026, 8, 16, 15, 30));
+    expect(cutoffArg("2026-11-01", now)).toEqual(new Date(2026, 10, 1));
+    expect(() => cutoffArg("2026-02-30", now)).toThrow(/YYYY-MM-DD/);
+    expect(() => cutoffArg("3y", now)).toThrow(/30d, 2w, 3m/);
+  });
+
   it("take a URL, owner/repo#n, host/owner/repo#n or a key", () => {
     expect(resolvePrArg("https://github.com/acme/widgets/pull/7")).toBe(K);
     expect(resolvePrArg("https://github.com/acme/widgets/pull/7/files")).toBe(K);
@@ -417,6 +427,42 @@ describe("what commands print", () => {
     const yes = await run(["pr", "rm", K, "--yes"], (c) => (c.method === "GET" ? summary : { ok: true }));
     expect(yes.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /api/prs/${EK}/removal`, `DELETE /api/prs/${EK}`]);
     expect(yes.stdout).toContain(`Removed ${K} from Purview`);
+  });
+
+  it("pr cleanup is a dry run without --yes, and says how to remove", async () => {
+    const answer = (dryRun: boolean) => ({
+      cutoff: "2026-11-16T03:00:00.000Z",
+      removed: [{ key: K, title: "Old one", archivedAt: "2026-10-01T12:00:00.000Z" }],
+      skippedBusy: [{ key: "github.com/acme/widgets/9", title: "Busy", reason: "analysis" }],
+      skippedUndated: 2,
+      dryRun,
+    });
+    const dry = await run(["pr", "cleanup", "--archived-before", "2026-11-16"], (c) => answer((c.body as { dryRun: boolean }).dryRun));
+    expect(dry.code).toBe(0);
+    expect(dry.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /api/prs/cleanup"]);
+    expect(dry.calls[0].body).toEqual({ archivedBefore: new Date(2026, 10, 16).toISOString(), dryRun: true });
+    expect(dry.stdout).toBe(
+      "Would remove 1 archived PR (archived before 2026-11-16):\n" +
+        `  ${K}  Old one  (archived 2026-10-01)\n` +
+        "Kept github.com/acme/widgets/9: an analysis is queued or running.\n" +
+        "Left alone: 2 archived PRs archived before Purview kept the date.\n" +
+        "Run again with --yes to remove them.\n",
+    );
+
+    const yes = await run(["pr", "cleanup", "--archived-before", "30d", "--yes"], (c) => answer((c.body as { dryRun: boolean }).dryRun));
+    expect((yes.calls[0].body as { dryRun: boolean }).dryRun).toBe(false);
+    expect(yes.stdout).toContain("Removed 1 archived PR (archived before 2026-11-16):");
+    expect(yes.stdout).toContain("Nothing on GitHub was changed.");
+    expect(yes.stdout).not.toContain("--yes");
+
+    const explicit = await run(["pr", "cleanup", "--archived-before", "2w", "--dry-run", "--yes"], (c) => answer((c.body as { dryRun: boolean }).dryRun));
+    expect((explicit.calls[0].body as { dryRun: boolean }).dryRun).toBe(true);
+    expect(explicit.stdout).not.toContain("Run again");
+
+    const bad = await run(["pr", "cleanup", "--archived-before", "soon"]);
+    expect(bad.code).toBe(1);
+    expect(bad.calls).toEqual([]);
+    expect(bad.stderr).toContain("30d, 2w, 3m or YYYY-MM-DD");
   });
 
   it("repo rm keeps remove-repo's confirmation", async () => {

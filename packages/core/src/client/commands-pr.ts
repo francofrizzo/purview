@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { CliExit } from "./api.js";
-import { resolvePrArg } from "./args.js";
+import { cutoffArg, resolvePrArg } from "./args.js";
 import type { Ctx } from "./context.js";
 import os from "node:os";
 import path from "node:path";
@@ -34,7 +34,7 @@ export function registerPr(program: Command, ctx: Ctx): void {
     ctx.line(`${res.state.files.length} files, ${Object.keys(res.state.hunks).length} hunks`);
   };
 
-  const pr = program.command("pr").description("the PRs Purview tracks: list, add, read, refresh, archive, tag, sync");
+  const pr = program.command("pr").description("the PRs Purview tracks: list, add, read, refresh, archive, tag, sync, rm, cleanup");
 
   pr.command("list")
     .description("the tracked PRs: key, revision, hunks viewed, title (active ones unless --archived or --all)")
@@ -184,6 +184,42 @@ export function registerPr(program: Command, ctx: Ctx): void {
       await ctx.api.json("DELETE", ctx.prPath(p));
       ctx.line(`Removed ${key} from Purview: ${lose}.`);
       ctx.line("Nothing on GitHub was changed.");
+    });
+
+  pr.command("cleanup")
+    .requiredOption("--archived-before <when>", "how long ago: 30d, 2w, 3m, or a date (YYYY-MM-DD)")
+    .option("--dry-run", "only list what would go")
+    .option("--yes", "confirm: remove them (without it, a dry run)")
+    .option("--json", "print the server's answer")
+    .description("remove every PR archived before a date, as `pr rm` would; PRs archived before Purview kept the date stay")
+    .action(async (opts: { archivedBefore: string; dryRun?: boolean; yes?: boolean; json?: boolean }) => {
+      const cutoff = cutoffArg(opts.archivedBefore);
+      const dryRun = opts.dryRun === true || opts.yes !== true;
+      const res = await ctx.api.json<{
+        cutoff: string;
+        removed: { key: string; title: string; archivedAt: string }[];
+        skippedBusy: { key: string; title: string; reason: "analysis" | "chat" }[];
+        skippedUndated: number;
+        dryRun: boolean;
+      }>("POST", "/api/prs/cleanup", { body: { archivedBefore: cutoff.toISOString(), dryRun } });
+      if (opts.json) return ctx.json(res);
+      const day = (iso: string) => iso.slice(0, 10);
+      const n = res.removed.length;
+      const prs = (k: number) => `${k} archived PR${k === 1 ? "" : "s"}`;
+      ctx.line(
+        n === 0
+          ? `No PRs to remove: none archived before ${day(res.cutoff)}.`
+          : `${res.dryRun ? "Would remove" : "Removed"} ${prs(n)} (archived before ${day(res.cutoff)}):`,
+      );
+      for (const r of res.removed) ctx.line(`  ${r.key}  ${r.title}  (archived ${day(r.archivedAt)})`);
+      for (const b of res.skippedBusy) {
+        ctx.line(`Kept ${b.key}: ${b.reason === "analysis" ? "an analysis is queued or running" : "a chat reply is streaming"}.`);
+      }
+      if (res.skippedUndated > 0) {
+        ctx.line(`Left alone: ${prs(res.skippedUndated)} archived before Purview kept the date.`);
+      }
+      if (res.dryRun && n > 0 && !opts.dryRun) ctx.line("Run again with --yes to remove them.");
+      if (!res.dryRun && n > 0) ctx.line("Nothing on GitHub was changed.");
     });
 
   pr.command("tag")

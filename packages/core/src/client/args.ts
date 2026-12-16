@@ -75,3 +75,26 @@ export function getField(obj: unknown, field: string): unknown {
   }
   return cur;
 }
+
+/**
+ * A cutoff from `30d`, `2w`, `3m` (calendar months) or `YYYY-MM-DD` (local
+ * midnight): what `pr cleanup --archived-before` takes. `now` for tests.
+ */
+export function cutoffArg(value: string, now = new Date()): Date {
+  const input = value.trim();
+  const rel = /^(\d+)\s*([dwm])$/i.exec(input);
+  if (rel) {
+    const n = Number(rel[1]);
+    const d = new Date(now);
+    const unit = rel[2].toLowerCase();
+    if (unit === "m") d.setMonth(d.getMonth() - n);
+    else d.setDate(d.getDate() - n * (unit === "w" ? 7 : 1));
+    return d;
+  }
+  const abs = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input);
+  if (abs) {
+    const d = new Date(Number(abs[1]), Number(abs[2]) - 1, Number(abs[3]));
+    if (d.getMonth() === Number(abs[2]) - 1 && d.getDate() === Number(abs[3])) return d;
+  }
+  throw new Error(`Invalid --archived-before "${value}": use 30d, 2w, 3m or YYYY-MM-DD`);
+}

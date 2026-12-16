@@ -213,7 +213,7 @@ import {
 import { getWatchStatus } from "./review-watch.js";
 import { reanchorComments } from "./comment-anchors.js";
 import { ensurePrCheckout, localDiffSource, pruneCheckouts } from "./pr-checkout.js";
-import { prRemovalSummary, removePr, removeRepo, repoRemovalSummary } from "./repo-removal.js";
+import { cleanupArchivedPrs, prRemovalSummary, removePr, removeRepo, repoRemovalSummary } from "./repo-removal.js";
 import { cliCommand } from "./skill-paths.js";
 import { scheduleReviewRequestRefresh, type RefreshDeps } from "./review-request-refresh.js";
 import { fileLinesAtHead, toLines } from "./file-content.js";
@@ -742,6 +742,43 @@ export function createApp(opts: AppOptions = {}): Hono {
   /* -------------------------------------------------------------- one PR */
 
 
+  /**
+   * Remove every PR archived before a cutoff (`archivedBefore`, an ISO date,
+   * or `olderThanDays`), each as `DELETE /api/prs/:key` would. PRs archived
+   * before Purview kept the date, and busy ones, stay and are reported.
+   * `dryRun` lists what would go. Loopback-only like removing one PR; the
+   * review chat is refused by the actor guard above (not a comment route).
+   * Registered before the `/api/prs/:key` routes it would otherwise sit under.
+   */
+  app.post("/api/prs/cleanup", loopbackOnly({ port }), async (c) => {
+    const body = (await readJsonBody(c)) as { archivedBefore?: unknown; olderThanDays?: unknown; dryRun?: unknown };
+    let cutoff: Date;
+    if (typeof body.archivedBefore === "string" && body.olderThanDays === undefined) {
+      cutoff = new Date(body.archivedBefore);
+      if (Number.isNaN(cutoff.getTime())) {
+        throw new HttpError(400, "invalid_body", "archivedBefore must be an ISO date");
+      }
+    } else if (
+      typeof body.olderThanDays === "number" &&
+      Number.isFinite(body.olderThanDays) &&
+      body.olderThanDays >= 0 &&
+      body.archivedBefore === undefined
+    ) {
+      cutoff = new Date(Date.now() - body.olderThanDays * 86_400_000);
+    } else {
+      throw new HttpError(
+        400,
+        "invalid_body",
+        "Body must include either { archivedBefore: ISO date } or { olderThanDays: number >= 0 }",
+      );
+    }
+    if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") {
+      throw new HttpError(400, "invalid_body", "dryRun must be a boolean");
+    }
+    const result = cleanupArchivedPrs(cutoff, { dryRun: body.dryRun === true, onRemoved: forgetLineChanges }, root);
+    return c.json(result);
+  });
+
   app.post("/api/prs/:key/refresh", async (c) => {
     const key = keyParam(c);
     log.info("review", `${shortKey(key)}  refresh started`);
@@ -1123,8 +1160,7 @@ export function createApp(opts: AppOptions = {}): Hono {
   app.delete("/api/prs/:key", loopbackOnly({ port }), (c) => {
     const key = keyParam(c);
     const result = removePr(key, root);
-    const prefix = `v2|${keyToString(key)}|`;
-    for (const k of [...lineChangesCache.keys()]) if (k.startsWith(prefix)) lineChangesCache.delete(k);
+    forgetLineChanges(key);
     return c.json({ ok: true, ...result });
   });
 
@@ -3257,6 +3293,11 @@ export function createApp(opts: AppOptions = {}): Hono {
    * PR gains a revision: cached per (PR, revision, current revision).
    */
   const lineChangesCache = new Map<string, RevisionLineChanges>();
+  /** Drop a removed PR's cached line changes (hoisted: the removal routes sit above). */
+  function forgetLineChanges(key: PrKey): void {
+    const prefix = `v2|${keyToString(key)}|`;
+    for (const k of [...lineChangesCache.keys()]) if (k.startsWith(prefix)) lineChangesCache.delete(k);
+  }
   app.get("/api/prs/:key/revisions/:n/line-changes", (c) => {
     const key = keyParam(c);
     const n = Number(c.req.param("n"));

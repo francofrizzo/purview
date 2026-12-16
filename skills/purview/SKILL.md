@@ -64,6 +64,7 @@ key() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]
 | Tag a PR (groups it on the list) | `POST $P/prs/<key>/tag` with `{"tag": "billing"}`; `null` clears it, `"stack": true` tags its whole stack |
 | Rename a tag on every PR | `POST $P/tags/rename` with `{"from": "billing", "to": "payments"}` |
 | Delete (stop tracking, drop its local state) | `DELETE $P/prs/<key>` |
+| Delete every PR archived before a date | `POST $P/prs/cleanup` with `{"olderThanDays": 30, "dryRun": true}` first |
 | Start an analysis | `POST $P/prs/<key>/analysis`, body `{"fresh": true}` to start over |
 | Analysis status | `GET $P/prs/<key>/analysis` |
 | Cancel an analysis | `DELETE $P/prs/<key>/analysis` |

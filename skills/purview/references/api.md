@@ -81,6 +81,16 @@ counts say which comments went with it (pushed ones stay in the pending review o
 GitHub). 404 `not_found` when it is not tracked; 409 `pr_busy` while an analysis is
 queued or running or a chat reply is streaming. Loopback only.
 
+## `POST /prs/cleanup`  body `{ "archivedBefore": "<ISO date>" }` or `{ "olderThanDays": 30 }`, plus `"dryRun": true`
+
+Deletes every PR whose own archive flag is set and that was archived before the
+cutoff, each as `DELETE /prs/<key>` would. `{ cutoff, removed: [{ key, title,
+archivedAt }], skippedBusy: [{ key, title, reason }], skippedUndated, dryRun }`: with
+`dryRun`, `removed` lists what would go and nothing is deleted. PRs archived before
+Purview kept the date (`skippedUndated`) and busy ones are left alone. A PR hidden only
+because its repo is archived is not touched. Loopback only; the review chat is refused.
+Run the dry run first and confirm with the user.
+
 ## `POST /prs/<key>/analysis`  body `{}` or `{ "fresh": true }`
 
 `{ job }`. Without `fresh` the run is incremental (keeps units, classifies new
