@@ -7,16 +7,12 @@ app, not for git: say what changed in the review, not which file moved.
 
 ## Unreleased
 
-- **The whole review from the terminal.** `purview pr`, `code`, `analysis`, `comment`, `review`, `thread`, `chat`, `repo` and `config` do what the app does, with Purview running. `purview help` lists every command.
-- **reviewer-state commands under `purview`.** Each `reviewer-state` command has a `purview` name, such as `purview code show` for `show`. The old names still work this release and print the new one.
-- **Removing PRs from Purview.** "remove from Purview…" in a PR's ⋯ menu, the trash button on an archived row and Remove in the selection bar delete everything Purview keeps for those PRs. A watched repo may bring a PR back; "archive instead" in the confirm keeps it out.
-- **Pickup status on notes for agents.** A note's card in the comments panel says when no agent has picked it up yet, or that you edited it since one did.
-- **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it and when. It reads the repo's Local checkout, set in the repo's settings.
-- **Editing a unit's title and description.** The pencil at the bottom right of an open unit's brief lets you rewrite its title and description; Enter or ⌘↵ saves, Esc cancels.
-- **Skill install in Settings.** Install and Update in Settings → Coding agents put the Purview skill in Claude Code, Codex or ~/.agents. Each row says whether its copy is up to date, and the buttons work only on the Mac running Purview.
-- **Fix:** drafts that Codex or another agent leaves through the Purview skill carry that agent's name instead of Claude Code's.
-- **API routes for every reviewer-state command.** Scripts can read a PR's report, triage, hunks, units and changes from `/api/prs/<key>/…` and write its shape, units and revision summaries. Add `?format=text` to a read for exactly what the CLI prints.
-- **Renamed API routes.** Analysis routes now live under `/api/prs/<key>/analysis`, and agents leave drafts through `/api/prs/<key>/comments` with their `agent` id. The old paths still work and answer with a `Deprecation` header naming the new one.
+- **Purview from the terminal.** `purview pr`, `analysis`, `comment`, `review`, `thread`, `chat` and `config` do what the app does while Purview runs, and every one has an API route under `/api/prs/<key>/…` for scripts. `purview help` lists the commands.
+- **Line history on hover.** With View options → Line history on hover (or B), hovering a diff line shows who last changed it, when and in which commit. It reads the repo's local checkout.
+- **Removing PRs from Purview.** Remove from Purview… in a PR's ⋯ menu, the trash button on an archived row and Remove in the selection bar delete everything Purview keeps for those PRs; Archive instead keeps it all.
+- **Editing a unit's title and description.** The pencil at the bottom right of an open unit's brief rewrites its title and description.
+- **Skill install in Settings.** Settings → Coding agents installs or updates the Purview skill for Claude Code, Codex or ~/.agents, and each agent's drafts now carry its own name.
+- **Pickup status on notes for agents.** A note's card says when no agent has picked it up yet, or that you edited it since one did.
 
 ## 2026.12.15.1
 
