@@ -5,6 +5,10 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## Unreleased
+
+- **Clean up archived PRs.** Clean up archived PRs… in the home page's ⋯ menu removes every PR archived longer ago than a week, a month, 3 months or 6 months, after showing how many will go. `purview pr cleanup` and `POST /api/prs/cleanup` do the same.
+
 ## 2026.12.16.1
 
 - **The same Purview in the app, the terminal and the API.** Whatever you do in the app, from adding a PR to submitting the review, a `purview` command and an `/api` route do too, while Purview runs. `purview help` lists the commands.
