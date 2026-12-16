@@ -301,6 +301,23 @@ export function resetCodexModels(): void {
   Object.assign(manifest, FALLBACK);
 }
 
+const STALL_MS = 6 * 60_000;
+const STDERR_KEEP = 4096;
+
+/**
+ * Codex's stderr as the server log may hold it: the last lines, with anything
+ * shaped like a credential (a bearer token, an API key, a JWT, a long opaque
+ * string) masked.
+ */
+export function stderrTail(text: string): string {
+  return text
+    .replace(/(bearer\s+)\S+/gi, "$1***")
+    .replace(/\b(sk|rk|pk)-[A-Za-z0-9_-]{8,}/g, "$1-***")
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)?/g, "***")
+    .replace(/[A-Za-z0-9+/_=-]{40,}/g, "***")
+    .split("\n").slice(-20).join("\n").trim();
+}
+
 function run(request: AgentRunRequest) {
   const queue: AgentEvent[] = [];
   let wake: (() => void) | undefined;
@@ -315,6 +332,24 @@ function run(request: AgentRunRequest) {
     rejectWait?.(new Error(reason));
   };
   const timer = setTimeout(() => stop("Codex timed out"), request.timeoutMs ?? 30 * 60_000);
+  // Codex waits on the model with nothing to show for it when a response is
+  // dropped: seen as 15 to 30 minutes of silence on a one-line diff, while a
+  // turn that is working sends something (a token count, a tool call) every
+  // couple of minutes at most. A turn that quiet for this long is stopped,
+  // and says so, rather than left to run out the whole timeout.
+  const stallMs = request.stallMs ?? STALL_MS;
+  let lastHeard = Date.now();
+  let inTurn = false;
+  let stalled = false;
+  const heard = () => { lastHeard = Date.now(); };
+  const watchdog = setInterval(() => {
+    if (!inTurn || stopped || Date.now() - lastHeard < stallMs) return;
+    stalled = true;
+    stop(`Codex stopped answering: the model sent nothing for ${Math.max(1, Math.round(stallMs / 60_000))} minutes`);
+  }, Math.min(15_000, Math.max(10, Math.floor(stallMs / 4))));
+  // The last of what Codex wrote to stderr, for the server log when the run
+  // fails (never for the app: it can carry account details; see stderrTail).
+  let stderr = "";
   void (async () => {
     let binding: Awaited<ReturnType<typeof startReviewTools>> | undefined;
     let neutral: string | undefined;
@@ -330,7 +365,7 @@ function run(request: AgentRunRequest) {
       neutral = place.neutral;
       const { binary, runtimeRoot, env } = place;
       if (request.task.kind !== "reanchor") binding = await startReviewTools(request, "codex",
-        action => emit({ type: "action", action }), operation => emit({ type: "operation-result", operation }));
+        action => { heard(); emit({ type: "action", action }); }, operation => { heard(); emit({ type: "operation-result", operation }); });
       check();
       const config = lockedConfig({ model: request.model, effort: request.effort ?? "medium", neutral: place.neutral, runtimeRoot, binding });
       child = spawner(binary, ["--version"], { cwd: neutral, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -351,7 +386,9 @@ function run(request: AgentRunRequest) {
       log.info("codex", "spawn", { model: request.model, effort: request.effort, cwd: request.cwd });
       child = spawner(binary, ["app-server", "--listen", "stdio://", ...Object.entries(config).flatMap(([k, v]) => ["-c", `${k}=${toml(v)}`])], { cwd: neutral, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
       closed = new Promise(resolve => child!.once("close", resolve));
-      child.stderr.resume(); // Never surface native auth/RPC diagnostics.
+      // Never surfaced to the app (native auth/RPC diagnostics); its tail goes
+      // to the server log, masked, when the run fails.
+      child.stderr.on("data", chunk => { stderr = (stderr + String(chunk)).slice(-STDERR_KEEP); });
       const pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
       let serial = 0;
       const fail = () => { stop(stopped ?? "Codex process failed"); for (const p of pending.values()) p.reject(new Error("Codex process failed")); pending.clear(); };
@@ -370,6 +407,7 @@ function run(request: AgentRunRequest) {
       const turnDone = new Promise<any>(resolve => { finishTurn = resolve; });
       rejectWait = error => { for (const p of pending.values()) p.reject(error); pending.clear(); finishTurn?.({ status: "failed" }); };
       createInterface({ input: child.stdout }).on("line", line => {
+        heard();
         try {
           const message = JSON.parse(line);
           if (message.method && message.id !== undefined) { send({ id: message.id, error: { code: -32601, message: "Request denied" } }); stop("Codex requested unsupported permissions or interaction"); return; }
@@ -418,8 +456,10 @@ function run(request: AgentRunRequest) {
       session = { harness: "codex", id: thread.id, cwd: request.cwd, fingerprint: fingerprint(request.instructions) };
       emit({ type: "session", session, resolvedModel: thread.model, harnessVersion: acceptedVersion });
       turnStartedAt = Date.now();
+      heard(); inTurn = true;
       await call("turn/start", { threadId: thread.id, input: [{ type: "text", text: request.prompt }] });
       const turn = await turnDone;
+      inTurn = false;
       if (turn.status !== "completed") throw new Error("Codex turn failed");
       check();
     } catch (e) {
@@ -427,12 +467,15 @@ function run(request: AgentRunRequest) {
       error = stopped ?? (/^(Requires native|Incompatible Codex|Codex login required|Unsafe ambient|Unsafe effective|Codex resumed)/.test(message) ? message : "Codex run failed. " + loginHint);
     } finally {
       clearTimeout(timer);
+      clearInterval(watchdog);
+      inTurn = false;
       // Revoke capability before any terminal event, even when startup failed.
       try { await binding?.close(); } catch { error ??= "Could not close Codex review tools"; }
       stop("Codex stopped");
       await closed;
       try { if (neutral) rmSync(neutral, { recursive: true, force: true }); } catch { error ??= "Could not clean up Codex working directory"; }
-      emit({ type: "completed", ok: !error, error, session }); done = true; wake?.();
+      if (error && error !== "cancelled" && stderr.trim()) log.warn("codex", "stderr", { error, tail: stderrTail(stderr) });
+      emit({ type: "completed", ok: !error, error, session, ...(stalled ? { stalled: true } : {}) }); done = true; wake?.();
     }
   })();
   return { cancel: () => { if (!done) stop("cancelled"); }, events: (async function* (): AsyncGenerator<AgentEvent> {

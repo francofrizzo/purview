@@ -133,6 +133,11 @@ export interface AgentRunRequest {
    */
   session?: "new" | AgentSession;
   timeoutMs?: number;
+  /**
+   * Stop a turn after this long with nothing from the agent: no output, no
+   * tool call, no token count. The harness's own default when omitted.
+   */
+  stallMs?: number;
 }
 
 export interface AgentAction {
@@ -270,7 +275,9 @@ export type AgentEvent =
   | { type: "operation-result"; operation: AgentOperationResult }
   | { type: "usage"; usage: AgentUsage }
   /** terminal; always emitted exactly once, even when the run never started */
-  | { type: "completed"; ok: boolean; error?: string; session?: AgentSession };
+  | { type: "completed"; ok: boolean; error?: string; session?: AgentSession;
+      /** the agent went quiet mid-turn and was stopped; trying again may work */
+      stalled?: boolean };
 
 export interface AgentRun {
   events: AsyncIterable<AgentEvent>;

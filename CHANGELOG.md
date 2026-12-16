@@ -8,6 +8,7 @@ app, not for git: say what changed in the review, not which file moved.
 ## Unreleased
 
 - **Clean up archived PRs.** Clean up archived PRs… in the home page's ⋯ menu removes every PR archived longer ago than a week, a month, 3 months or 6 months, after showing how many will go. `purview pr cleanup` and `POST /api/prs/cleanup` do the same.
+- **Fix:** an analysis on Codex no longer sits for 30 minutes and ends in "Codex timed out" when the model stops answering. After 6 quiet minutes it starts again once, and the banner says so.
 
 ## 2026.12.16.1
 

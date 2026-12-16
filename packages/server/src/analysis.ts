@@ -292,6 +292,8 @@ export function isBusy(key: PrKey): boolean {
 export interface AnalyzeOptions {
   /** injectable for tests; defaults to the real timeout */
   timeoutMs?: number;
+  /** tests: how long an agent may stay silent mid-turn (the harness default otherwise) */
+  stallMs?: number;
   /**
    * Analyze from scratch: the first-analysis flow, whose `set-analysis`
    * replaces every unit and the summary. Without it a PR that already has
@@ -615,6 +617,13 @@ async function runOne(slot: Slot, opts: AnalyzeOptions): Promise<void> {
   log.info("analysis", `${shortKey(key)}  started`, { model, effort, units: analysisUnits(state).length, revision });
   const wallStart = Date.now();
   metrics.run.startedAt = new Date(wallStart).toISOString();
+  let error: string | undefined;
+  let ok = false;
+  // A run whose agent went quiet mid-turn (a model response that never came)
+  // starts once more with what is left of the time; a second stall fails.
+  const budget = opts.timeoutMs ?? 30 * 60_000;
+  for (let attempt = 1; ; attempt++) {
+  let stalled = false;
   const run = harness.run({
     task: { kind: "analysis" },
     // The stable block (rubric, writing guide, rules) is the instructions;
@@ -627,12 +636,11 @@ async function runOne(slot: Slot, opts: AnalyzeOptions): Promise<void> {
     cwd,
     model,
     effort,
-    timeoutMs: opts.timeoutMs,
+    timeoutMs: attempt === 1 ? opts.timeoutMs : Math.max(60_000, budget - (Date.now() - wallStart)),
+    stallMs: opts.stallMs,
   });
   slot.run = run;
 
-  let error: string | undefined;
-  let ok = false;
   try {
     for await (const event of run.events) {
       if (event.type === "session") {
@@ -671,6 +679,7 @@ async function runOne(slot: Slot, opts: AnalyzeOptions): Promise<void> {
       } else if (event.type === "completed") {
         ok = event.ok;
         error = event.error;
+        stalled = event.stalled === true;
         // A run whose init line never arrived may still know its id here.
         if (event.session && !metrics.run?.sessionId) {
           metrics.run = { ...metrics.run, sessionId: event.session.id };
@@ -680,6 +689,13 @@ async function runOne(slot: Slot, opts: AnalyzeOptions): Promise<void> {
   } catch (err) {
     ok = false;
     error = (err as Error).message;
+  }
+  if (ok || !stalled || attempt > 1 || slot.cancelled || Date.now() - wallStart > budget - 60_000) break;
+  log.warn("analysis", `${shortKey(key)}  stalled, starting again`, { reason: error });
+  {
+    const latest = readJob(key, root);
+    if (latest) writeJob(key, { ...latest, progress: "The model stopped answering\nStarting again" }, root);
+  }
   }
   const wallEnd = Date.now();
   metrics.run = {

@@ -11,7 +11,8 @@ vi.mock("../src/agent/review-tools/run.js", () => ({ startReviewTools: async (_r
   onAction({ kind: "read", name: "read_review", target: "review", summary: "review" });
   return { url: `http://127.0.0.1:12345/capability-${tools.started}`, names: ["read_review"], close: async () => { tools.closed++; } };
 } }));
-import { codexHarness, manifestFromModels, refreshCodexModels, resetCodexModels, setCodexSpawner } from "../src/agent/codex/index.js";
+import { codexHarness, manifestFromModels, refreshCodexModels, resetCodexModels, setCodexSpawner, stderrTail } from "../src/agent/codex/index.js";
+import { log } from "../src/log.js";
 
 let root: string;
 let temp: string;
@@ -59,6 +60,7 @@ beforeEach(() => {
         require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
           const m=JSON.parse(line); if(!m.id)return;
           if(mode==='rpc-hang')return;
+          if(mode==='stall'&&m.method==='turn/start'){process.stderr.write('stream disconnected; retrying with Bearer abc.def.ghi and sk-proj-SECRETKEY123\\n');send({id:m.id,result:{turn:{id:'turn'}}});return;}
           if(mode==='rpc-error'){send({id:m.id,error:{message:'SECRET_AUTH_ERROR'}});return;}
           if(mode==='request'){send({id:999,method:'future/permission',params:{}});return;}
           let result={};
@@ -228,6 +230,26 @@ describe("experimental Codex harness runs", () => {
   it("times out outstanding RPC and revokes capabilities", async () => {
     mode = "rpc-hang";
     expect(terminal(await collect(codexHarness.run(request({ timeoutMs: 100 }))))).toMatchObject({ ok: false, error: "Codex timed out" });
+  });
+  it("stops a turn that goes quiet, says it stalled, and logs Codex's stderr masked", async () => {
+    mode = "stall";
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const events = await collect(codexHarness.run(request({ timeoutMs: 5000, stallMs: 150 })));
+    expect(terminal(events)).toMatchObject({ ok: false, stalled: true, error: expect.stringContaining("Codex stopped answering") });
+    const logged = JSON.stringify(warn.mock.calls.filter(c => c[1] === "stderr"));
+    expect(logged).toContain("stream disconnected");
+    expect(logged).not.toContain("SECRETKEY");
+    expect(logged).not.toContain("abc.def");
+    expect(JSON.stringify(events)).not.toContain("stream disconnected");
+    warn.mockRestore();
+  });
+  it("does not call a working turn stalled", async () => {
+    expect(terminal(await collect(codexHarness.run(request({ stallMs: 150 }))))).toMatchObject({ ok: true });
+  });
+  it("masks credential-shaped text in the stderr tail", () => {
+    const tail = stderrTail("auth: Bearer tok_123\nkey sk-live-abcdefghij\njwt eyJhbGciOi.eyJzdWIi.sig\nblob " + "A".repeat(48) + "\nplain error");
+    expect(tail).toContain("plain error");
+    expect(tail).not.toMatch(/tok_123|abcdefghij|eyJhbGciOi|AAAAAAAA/);
   });
   it("requires independent login and refuses ambient private config", async () => {
     const store = path.join(root, "agents", "codex", "store");
