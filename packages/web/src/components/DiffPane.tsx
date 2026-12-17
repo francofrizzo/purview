@@ -696,8 +696,8 @@ export function DiffPane({
   const architectureOn = useExperiment("architecture");
   const deviations = kinds && architectureOn ? detail.state.architecture?.deviations : undefined;
   const warnings = useMemo(
-    () => warningLines(detail.state.units, detail.files.files, deviations),
-    [detail.state.units, detail.files.files, deviations],
+    () => warningLines(detail.state.units, detail.files.files, deviations, kinds),
+    [detail.state.units, detail.files.files, deviations, kinds],
   );
   const warningAt = (path: string, line: number | undefined) =>
     line === undefined ? undefined : warnings.get(`${path}:${line}`);

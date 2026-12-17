@@ -64,6 +64,7 @@ describe("with the experiment on", () => {
   it("the run is asked for a kind on every warning, only with a checkout", () => {
     for (const incremental of [false, true]) {
       expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).toContain("FINDING KINDS: give every warning a `kind`.");
+      expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).toContain("`evidence` starts with the one place where the problem is");
     }
     expect(reviewRunPrompt(key, root, { resolvedWorktree: false }, false)).not.toContain("FINDING KINDS");
   });

@@ -101,12 +101,13 @@ test("with finding kinds on, a warning says its kind, and a unit's architecture 
   const finding = page.getByTestId("unit-finding").first();
   await expect(finding).toHaveAttribute("data-kind", "bug");
   await expect(finding).toContainText("Possible bug");
-  // ledger.ts:17 carries this bug and the reconciliation's unkinded warning:
-  // the mark is the plain one, and its popover says each kind.
+  // ledger.ts:17 is where this bug is; the reconciliation's warning only
+  // read it (its site is reconcile.ts:27), so the mark is the bug's alone.
   await hunkHeader(page, "a1b2c3d4e5f60005").scrollIntoViewIfNeeded();
   const mark = page.getByTestId("line-warning");
-  await expect(mark).not.toHaveAttribute("data-kind", /.+/);
+  await expect(mark).toHaveAttribute("data-kind", "bug");
   await mark.click();
+  await expect(page.getByTestId("line-flags").getByTestId("unit-finding")).toHaveCount(1);
   await expect(page.getByTestId("line-flags").getByTestId("unit-finding").first()).toHaveAttribute("data-kind", "bug");
   await page.keyboard.press("Escape");
 

@@ -165,7 +165,7 @@ test("Comment is in the unit's list and the gutter popover; with no diff line am
   await hunkHeader(page, "a1b2c3d4e5f60005").scrollIntoViewIfNeeded();
   await page.getByTestId("line-warning").click();
   const panel = page.getByTestId("line-flags");
-  await expect(panel.getByTestId("finding-comment")).toHaveCount(2);
+  await expect(panel.getByTestId("finding-comment")).toHaveCount(1);
   await panel.getByTestId("unit-finding").first().getByTestId("finding-comment").click();
   await expect(page.getByTestId("composer-textarea")).toHaveValue(new RegExp(BUG.replace(/[()]/g, "\\$&")));
 });

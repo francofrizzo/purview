@@ -230,12 +230,13 @@ export function UnitBrief({
   const heart = heartOf(unit).length ? heartSegments(unit) : [];
   const files = generated ? [] : unitFiles(detail, unit);
   const mix = generated ? null : changeMix(detail.files.files, new Set(hunkIdsOf(unit)));
-  // Other units' warnings that cite this unit's lines show here too.
-  const cited = useMemo(() => (generated ? [] : citingFindings(detail, unit)), [generated, detail, unit]);
+  const kinds = useExperiment("findingKinds");
+  // Other units' warnings that cite this unit's lines show here too (with
+  // finding kinds on, those whose problem is in this unit's lines).
+  const cited = useMemo(() => (generated ? [] : citingFindings(detail, unit, kinds)), [generated, detail, unit, kinds]);
   const warnings = shownFindings(unit.findings).length + cited.length;
   // With finding kinds on, the unit's architecture deviations (written once,
   // in the Overview) count and show among its findings.
-  const kinds = useExperiment("findingKinds");
   const architectureOn = useExperiment("architecture");
   const deviations =
     kinds && architectureOn

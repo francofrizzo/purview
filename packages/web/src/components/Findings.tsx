@@ -306,38 +306,53 @@ const PLACES_SHOWN = 2;
  */
 export function Evidence({ places: all, className = "" }: { places: string[]; className?: string }) {
   const linkFor = useContext(CodeLinkContext);
+  const kinds = useExperiment("findingKinds");
   const [open, setOpen] = useState(false);
-  const places = all.filter((p) => p !== ".");
+  const given = all.filter((p) => p !== ".");
+  // With finding kinds on, the problem is at its first place in the PR's
+  // files (the one marked in the diff), shown first; the others are what the
+  // analysis read to confirm it.
+  const site = kinds ? given.findIndex((p) => /:\d/.test(p) && !p.includes("*") && linkFor?.(p)) : -1;
+  const places = site > 0 ? [given[site], ...given.filter((_, i) => i !== site)] : given;
   if (!places.length) return null;
   const shown = open ? places : places.slice(0, PLACES_SHOWN);
   const more = places.length - shown.length;
+  const readFrom = site !== -1 && shown.length > 1 ? 1 : -1;
   return (
     // Its own line under the finding, each place kept whole where it fits; a
     // name longer than the column breaks rather than running out of it.
     <span className={`mt-1 flex flex-wrap gap-x-2 font-mono [overflow-wrap:anywhere] ${className}`} style={{ color: "var(--fg-faint)" }} data-testid="finding-evidence">
-      {shown.map((ref) => {
+      {shown.flatMap((ref, i) => {
+        const label =
+          i === readFrom ? (
+            <span key="read" className="font-sans" data-testid="finding-evidence-read" data-tip="Read to confirm it; the problem is at the first place">
+              <UiText>read</UiText>
+            </span>
+          ) : null;
         const link = ref.includes("*") ? null : linkFor?.(ref);
         if (!link) {
-          return (
+          return [
+            label,
             <span key={ref} className="max-w-full" data-tip={ref.includes("*") ? `Searched ${ref}` : ref} data-place>
               {ref.includes("*") ? ref : shortPlace(ref)}
-            </span>
-          );
+            </span>,
+          ];
         }
-        return (
+        return [
+          label,
           <button
             key={ref}
             type="button"
             aria-label={ref}
             data-place
             className="max-w-full rounded text-left underline decoration-dotted underline-offset-2 transition-colors hover:bg-[var(--accent-soft)]"
-            style={{ color: "var(--accent)" }}
+            style={{ color: readFrom > 0 && i >= readFrom ? "var(--fg-muted)" : "var(--accent)" }}
             data-tip={`${ref}: ${link.title}`}
             onClick={link.onOpen}
           >
             {shortPlace(ref)}
-          </button>
-        );
+          </button>,
+        ];
       })}
       {more > 0 ? (
         <button

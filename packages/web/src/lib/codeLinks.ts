@@ -58,12 +58,20 @@ export function findingRef(unitId: string, index: number): ChatRef {
   return { kind: "finding", id: `${unitId}#${index}` };
 }
 
-/** The diff lines a finding cites, as `path:line` (new side), once each, in its evidence's order. */
-function citedLines(f: Pick<Finding, "evidence">, files: Pick<FileEntry, "path">[]): Set<string> {
+/**
+ * The diff lines a finding cites, as `path:line` (new side), once each, in its
+ * evidence's order. With `site` (finding kinds on), only where the problem is:
+ * its first place in the PR's files. The analysis lists that place first and
+ * the places it read to confirm it after, which are links, not marks.
+ */
+function citedLines(f: Pick<Finding, "evidence">, files: Pick<FileEntry, "path">[], site = false): Set<string> {
   const places = new Set<string>();
   for (const place of f.evidence) {
     const t = resolveCodeTarget(place, { unitIds: new Set(), files });
-    if (t?.kind === "file" && t.line !== undefined) places.add(`${t.path}:${t.line}`);
+    if (t?.kind === "file" && t.line !== undefined) {
+      places.add(`${t.path}:${t.line}`);
+      if (site) break;
+    }
   }
   return places;
 }
@@ -79,6 +87,7 @@ export function warningLines(
   units: Pick<ReviewUnit, "id" | "title" | "findings">[],
   files: Pick<FileEntry, "path">[],
   deviations: ArchitectureDeviation[] = [],
+  site = false,
 ): Map<string, LineFlag[]> {
   const out = new Map<string, LineFlag[]>();
   const add = (key: string, flag: LineFlag) => out.set(key, [...(out.get(key) ?? []), flag]);
@@ -86,7 +95,7 @@ export function warningLines(
     (u.findings ?? []).forEach((f, i) => {
       if (f.severity !== "warning") return;
       const flag: LineFlag = { text: f.text, ...(f.kind ? { kind: f.kind } : {}), ref: findingRef(u.id, i), unit: { id: u.id, title: u.title }, finding: f };
-      for (const key of citedLines(f, files)) add(key, flag);
+      for (const key of citedLines(f, files, site)) add(key, flag);
     });
   }
   deviations.forEach((d, index) => {
@@ -104,6 +113,7 @@ export function warningLines(
 export function citingFindings(
   detail: Pick<PrDetail, "files"> & { state: { units: ReviewUnit[] } },
   unit: ReviewUnit,
+  site = false,
 ): { unit: ReviewUnit; index: number; finding: Finding }[] {
   const own = new Set(hunkIdsOf(unit));
   const files = detail.files.files;
@@ -112,7 +122,7 @@ export function citingFindings(
     if (u.id === unit.id) continue;
     (u.findings ?? []).forEach((f, index) => {
       if (f.severity !== "warning") return;
-      const here = [...citedLines(f, files)].some((key) => {
+      const here = [...citedLines(f, files, site)].some((key) => {
         const at = key.lastIndexOf(":");
         const file = files.find((x) => x.path === key.slice(0, at));
         const hunk = file ? hunkAtLine(file.hunks, Number(key.slice(at + 1))) : null;
@@ -177,8 +187,8 @@ export function commentPlace(places: string[], files: FilesJson): CommentPlace |
 
 /**
  * The marked lines in reading order, as `path:line` keys of `warningLines`:
- * each unit's warnings (in `units`' order, each's places in its evidence's
- * order), then its deviations; a deviation whose unit is not listed comes
+ * each unit's warnings (in `units`' order, each at its site: the first place
+ * in the PR's files), then its deviations; a deviation whose unit is not listed comes
  * last. A line marked twice is one stop, where it first comes.
  */
 export function findingStops(
@@ -195,7 +205,7 @@ export function findingStops(
   for (const u of units) {
     for (const f of u.findings ?? []) {
       if (f.severity !== "warning") continue;
-      for (const key of citedLines(f, files)) out.add(key);
+      for (const key of citedLines(f, files, true)) out.add(key);
     }
     for (const d of deviations) {
       const key = d.code.unit === u.id ? deviationKey(d) : null;
