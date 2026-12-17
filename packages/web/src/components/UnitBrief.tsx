@@ -197,6 +197,9 @@ export function FileRows({
  * count opens its list under the line, one at a time. The unit's history is
  * a line of its own below.
  */
+/** Units whose findings the reader folded (finding kinds on), by PR and unit; in memory only. */
+const collapsedFindings = new Set<string>();
+
 export function UnitBrief({
   detail,
   unit,
@@ -255,6 +258,18 @@ export function UnitBrief({
   };
   const open = settings.unitDetail && available[settings.unitDetail] ? settings.unitDetail : null;
   const toggle = (d: UnitDetail) => update({ unitDetail: open === d ? null : d });
+  // With finding kinds on, a unit's findings are open until its chip folds
+  // them, beside whichever other detail is open; the fold is remembered per
+  // unit for this session only.
+  const collapseKey = `${detail.meta.owner}/${detail.meta.repo}#${detail.meta.number}:${unit.id}`;
+  const [, rerender] = useState(0);
+  const findingsOpen = kinds ? available.findings && !collapsedFindings.has(collapseKey) : open === "findings";
+  const toggleFindings = () => {
+    if (!kinds) return toggle("findings");
+    if (collapsedFindings.has(collapseKey)) collapsedFindings.delete(collapseKey);
+    else collapsedFindings.add(collapseKey);
+    rerender((n) => n + 1);
+  };
   // Highlighting a revision (here, or from a hunk's "changed since viewed")
   // opens the list that says which ones are on and takes them off.
   const highlighting = (changelog?.activeRevisions.length ?? 0) > 0;
@@ -325,8 +340,8 @@ export function UnitBrief({
           ) : null}
           {available.findings ? (
             <Count
-              open={open === "findings"}
-              onClick={() => toggle("findings")}
+              open={findingsOpen}
+              onClick={toggleFindings}
               testId="findings-toggle"
               tip={[
                 warnings ? `${warnings} warning${warnings === 1 ? "" : "s"}` : "",
@@ -365,7 +380,7 @@ export function UnitBrief({
             <UnitFileList detail={detail} unit={unit} onJump={onJumpHunk} />
           </div>
         ) : null}
-        {open === "findings" ? <FindingList findings={unit.findings ?? []} unit={unit} cited={cited} deviations={deviations} /> : null}
+        {findingsOpen ? <FindingList findings={unit.findings ?? []} unit={unit} cited={cited} deviations={deviations} body={kinds} /> : null}
       </div>
 
       {/* The last row: the unit's history on the left, the unit's two

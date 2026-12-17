@@ -1,6 +1,32 @@
 import { describe, expect, it } from "vitest";
 import type { Finding, PrDetail, ReviewUnit } from "../api/types";
-import { citingFindings, codeLinker, hunkAtLine, nearestHunk, resolveCodeTarget, resolveDiffPath, lineFlagKind, warningLines, type LineFlag } from "./codeLinks";
+import { citingFindings, codeLinker, commentPlace, findingStops, hunkAtLine, nearestHunk, resolveCodeTarget, resolveDiffPath, lineFlagKind, warningLines, type LineFlag } from "./codeLinks";
+import { mockDetail } from "../mocks/fixture";
+import { unitDisplayOrder } from "./unitOrder";
+
+describe("commentPlace", () => {
+  const diff = {
+    files: [
+      { path: "src/a.ts", hunks: [{ id: "h1", oldStart: 10, oldLines: 3, newStart: 10, newLines: 5 }] },
+      { path: "src/gone.ts", hunks: [{ id: "h2", oldStart: 1, oldLines: 4, newStart: 0, newLines: 0 }] },
+    ],
+  } as unknown as PrDetail["files"];
+  it("takes the first place that is a diff line, on the new side, else the old", () => {
+    expect(commentPlace(["src/outside.ts:3", "src/a.ts:40", "a.ts:12-14", "src/a.ts:11"], diff)).toEqual({ file: "src/a.ts", line: 12, side: "RIGHT" });
+    expect(commentPlace(["gone.ts:2"], diff)).toEqual({ file: "src/gone.ts", line: 2, side: "LEFT" });
+  });
+  it("has none for whole files, globs and places outside the diff", () => {
+    expect(commentPlace(["src/a.ts", "src/*.ts:11", "src/a.ts:99", "."], diff)).toBeNull();
+  });
+});
+
+describe("findingStops", () => {
+  it("lists the fixture's marked lines in reading order, once each", () => {
+    const stops = findingStops(unitDisplayOrder(mockDetail.state.units), mockDetail.files.files, mockDetail.state.architecture!.deviations);
+    // The charge unit's bug, then the reconciliation's warning (ledger.ts:17 already a stop), then its deviation.
+    expect(stops).toEqual(["src/billing/ledger.ts:17", "src/billing/reconcile.ts:27", "src/billing/reconcile.ts:114"]);
+  });
+});
 
 const files = [
   { path: "pkg/openairesponses/rollout.go" },

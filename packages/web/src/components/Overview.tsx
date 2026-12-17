@@ -3,6 +3,7 @@ import type { ArchitectureDeviation, Concept, PrDetail, RemoteConversationCommen
 import { changeMix } from "../lib/changeMix";
 import { BehaviorTable } from "./BehaviorTable";
 import { ArchitectureSection } from "./experiments/Architecture";
+import { FindingsSection } from "./experiments/FindingsSection";
 import { useExperiment } from "../lib/experiments";
 import { isLineInDiff } from "../lib/comments";
 import { unitProgress } from "../lib/diffModel";
@@ -83,13 +84,17 @@ export function Overview({
   const behaviorChanges = state.behaviorChanges;
   // The analysis writes one only where the repo documents its architecture.
   const architecture = useExperiment("architecture") ? state.architecture : undefined;
+  // With finding kinds on, every finding (deviations among them) is one
+  // section, in Architecture's place; any analysis has one, if only to say
+  // it found nothing.
+  const findings = useExperiment("findingKinds") && (ordered.length > 0 || Boolean(architecture));
   const sections = [
     descriptionFirst ? { id: "description", label: "Description" } : null,
     summary ? { id: "summary", label: "Summary" } : null,
     state.concepts?.length ? { id: "concepts", label: "Concepts" } : null,
     // Empty is the analysis saying nothing changes: a refactor, worth the section.
     behaviorChanges ? { id: "behavior", label: "Behavior" } : null,
-    architecture ? { id: "architecture", label: "Architecture" } : null,
+    findings ? { id: "findings", label: "Findings" } : architecture ? { id: "architecture", label: "Architecture" } : null,
     state.fileNotes ? { id: "files", label: "Where it lands" } : null,
     mix.rows.length ? { id: "size", label: "Size" } : null,
     ordered.length ? { id: "reading", label: "Must read" } : null,
@@ -206,8 +211,24 @@ export function Overview({
             />
           ) : null}
 
+          {findings ? (
+            <FindingsSection
+              meta={meta}
+              ordered={ordered}
+              numbers={numbers}
+              architecture={architecture}
+              paths={new Set(detail.files.files.map((f) => f.path))}
+              onOpenUnit={onOpenUnit}
+              onOpenFile={onOpenFile}
+              onOpenCode={onOpenCode ?? ((unitId) => onOpenUnit(unitId))}
+              onCommentWithRule={onCommentWithRule}
+              inDiff={(file, line) => isLineInDiff(detail.files, file, line, "RIGHT")}
+              focus={deviationFocus}
+            />
+          ) : null}
+
           <ArchitectureSection
-            architecture={architecture}
+            architecture={findings ? undefined : architecture}
             numbers={numbers}
             units={new Set(ordered.map((u) => u.id))}
             paths={new Set(detail.files.files.map((f) => f.path))}
@@ -303,7 +324,7 @@ export function Overview({
     </>
   );
   const purviewShows = Boolean(
-    summary || behaviorChanges || architecture || state.concepts?.length || state.fileNotes || mix.rows.length || ordered.length,
+    summary || behaviorChanges || architecture || findings || state.concepts?.length || state.fileNotes || mix.rows.length || ordered.length,
   );
   const reviewsSection = (
     <>

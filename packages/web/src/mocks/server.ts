@@ -111,6 +111,15 @@ try {
   if (localStorage.getItem("reviewer.mockArchitecture") === "empty" && detail.state.architecture) {
     detail.state.architecture = { ...detail.state.architecture, deviations: [], decisions: [] };
   }
+  // reviewer.mockFindings "none": no unit found anything; "unplaced": the
+  // reconciliation also has an untested warning whose only place is outside
+  // the diff.
+  const findings = localStorage.getItem("reviewer.mockFindings");
+  if (findings === "none") for (const u of detail.state.units) u.findings = [];
+  if (findings === "unplaced") {
+    const reconcile = detail.state.units.find((u) => u.id === "ledger-reconciliation");
+    reconcile?.findings?.push({ severity: "warning", kind: "untested", text: "No test covers the paged read.", evidence: ["test/billing/reconcile.test.ts"] });
+  }
   // reviewer.mockBareFiles "1": two pure renames (files with no hunks), one
   // held by the wiring unit's `files`, one in no unit.
   if (localStorage.getItem("reviewer.mockBareFiles") === "1") {

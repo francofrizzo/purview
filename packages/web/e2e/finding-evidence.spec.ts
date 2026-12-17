@@ -97,7 +97,7 @@ test("with finding kinds on, a warning says its kind, and a unit's architecture 
   await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "architecture,findingKinds"));
   await openPr(page);
   await openUnit(page, UNITS.charge);
-  await page.getByTestId("findings-toggle").click();
+  // Open by itself with finding kinds on.
   const finding = page.getByTestId("unit-finding").first();
   await expect(finding).toHaveAttribute("data-kind", "bug");
   await expect(finding).toContainText("Possible bug");
@@ -117,7 +117,7 @@ test("with finding kinds on, a warning says its kind, and a unit's architecture 
   await expect(deviation).toContainText("Reconciler queries the ledger table itself");
   await expect(deviation).toContainText("docs/architecture.md");
   await deviation.getByTestId("unit-deviation-open").click();
-  const row = page.getByTestId("overview-architecture").getByTestId("architecture-deviation");
+  const row = page.getByTestId("overview-findings").locator('[data-testid="overview-finding"][data-kind="deviation"]');
   await expect(row).toHaveAttribute("data-focused", "true");
   await expect(row).toBeInViewport();
 });

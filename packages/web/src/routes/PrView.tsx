@@ -138,7 +138,8 @@ import { buildDefinitionIndex } from "../lib/definitions";
 import { repoLabel } from "../lib/agentExport";
 import { rollbackMessage } from "../lib/rollback";
 import { unitForHunk } from "../lib/diffSearch";
-import { codeLinker, hunkAtLine, nearestHunk } from "../lib/codeLinks";
+import { codeLinker, commentPlace, findingStops, hunkAtLine, nearestHunk, type CommentPlace } from "../lib/codeLinks";
+import { useExperiment } from "../lib/experiments";
 import {
   buildHighlight,
   changedUnitIds,
@@ -451,6 +452,7 @@ export function PrView() {
     side?: "LEFT" | "RIGHT";
     addedIndex?: number;
     showComments?: boolean;
+    openFlags?: boolean;
   } | null>(null);
 
   // --- header collapse ---------------------------------------------------
@@ -986,7 +988,7 @@ export function PrView() {
     (
       hunkId: string,
       path: string,
-      target?: { line?: number; side?: "LEFT" | "RIGHT"; addedIndex?: number; showComments?: boolean; fileComments?: boolean; threadId?: string },
+      target?: { line?: number; side?: "LEFT" | "RIGHT"; addedIndex?: number; showComments?: boolean; fileComments?: boolean; threadId?: string; openFlags?: boolean },
     ) => {
       if (tab === "units") {
         const unit = unitForHunk(units, hunkId);
@@ -1005,6 +1007,49 @@ export function PrView() {
       setJumpToHunk({ hunkId, nonce: Date.now(), ...target });
     },
     [tab, units, unplacedSet, selectedUnitId, selectedPath],
+  );
+
+  // A line of the diff from anywhere: the Overview, or another unit. The
+  // diff (or the unit) shows first and the jump follows: one set in the same
+  // render as the switch does not land.
+  const landOnLine = useCallback(
+    (hunkId: string, path: string, target: { line: number; side: "LEFT" | "RIGHT"; openFlags?: boolean }) => {
+      const unit = tab === "units" ? unitForHunk(units, hunkId) : null;
+      if (!overview && !(unit && unit.id !== selectedUnitId)) {
+        jumpToDiffHunk(hunkId, path, target);
+        return;
+      }
+      setOverview(false);
+      if (unit) setSelectedUnitId(unit.id);
+      window.setTimeout(() => jumpToDiffHunk(hunkId, path, target), 0);
+    },
+    [tab, units, overview, selectedUnitId, jumpToDiffHunk],
+  );
+
+  // `.` and `,` (finding kinds on): the next or previous marked line, in
+  // reading order across units, with its findings popover open. The last
+  // stop is remembered so the next step goes on from it.
+  const findingKindsOn = useExperiment("findingKinds");
+  const architectureOn = useExperiment("architecture");
+  const lastFindingStop = useRef<string | null>(null);
+  const stepFinding = useCallback(
+    (dir: 1 | -1): boolean => {
+      if (!detail) return false;
+      const deviations = architectureOn ? detail.state.architecture?.deviations : undefined;
+      const stops = findingStops(sortUnitsForDisplay(detail.state.units), detail.files.files, deviations);
+      if (!stops.length) return false;
+      const at = lastFindingStop.current ? stops.indexOf(lastFindingStop.current) : -1;
+      const key = stops[at === -1 ? (dir === 1 ? 0 : stops.length - 1) : (at + dir + stops.length) % stops.length];
+      const colon = key.lastIndexOf(":");
+      const path = key.slice(0, colon);
+      const line = Number(key.slice(colon + 1));
+      const hunkId = hunkForLine(detail.files, path, line, "RIGHT");
+      if (!hunkId) return false;
+      lastFindingStop.current = key;
+      landOnLine(hunkId, path, { line, side: "RIGHT", openFlags: true });
+      return true;
+    },
+    [detail, architectureOn, landOnLine],
   );
 
   // The same, for a part of the bar split by kind: the first unit, in
@@ -1216,6 +1261,8 @@ export function PrView() {
         // Shift+b: line history on hover, on or off; plain b is the sidebar.
         e.preventDefault();
         updateSettings({ diffBlame: !settings.diffBlame });
+      } else if ((e.key === "." || e.key === ",") && findingKindsOn) {
+        if (stepFinding(e.key === "." ? 1 : -1)) e.preventDefault();
       } else if (e.key === "a") {
         // Flip who new comments are for: GitHub review or notes for an agent.
         e.preventDefault();
@@ -1250,6 +1297,8 @@ export function PrView() {
   }, [
     chat,
     openSearch,
+    findingKindsOn,
+    stepFinding,
     tab,
     units,
     selectedUnitId,
@@ -1394,6 +1443,21 @@ export function PrView() {
     },
     [openCodeAt, openComposer, unsaved.keep],
   );
+  // "Comment" on a finding (finding kinds on): a draft on its first place
+  // that is a diff line, holding its text. Text the reader already put away
+  // there wins, as with the rule.
+  const commentFromFinding = useCallback(
+    (place: CommentPlace, body: string) => {
+      const target: CommentTarget = { subjectType: "line", file: place.file, line: place.line, side: place.side };
+      if (!unsavedBodyFor.current(target).trim()) unsaved.keep(target, `${body}\n\n`);
+      const hunkId = detail ? hunkForLine(detail.files, place.file, place.line, place.side) : null;
+      if (hunkId) landOnLine(hunkId, place.file, { line: place.line, side: place.side });
+      else setOverview(false);
+      openComposer(target);
+    },
+    [detail, landOnLine, openComposer, unsaved.keep],
+  );
+  const placeForFinding = useCallback((places: string[]) => (detail ? commentPlace(places, detail.files) : null), [detail]);
   const openFileFromText = useCallback(
     (path: string, line?: number) => {
       // A link with a line lands in the diff: on its hunk, or the file's
@@ -1421,8 +1485,8 @@ export function PrView() {
 
   // What a finding's row offers, in the sidebar and in a gutter mark's popover.
   const findingActions = useMemo<FindingActions>(
-    () => ({ cite: quote, openUnit: openUnitFromText, openDeviation, linkFor: textLinks }),
-    [quote, openUnitFromText, openDeviation, textLinks],
+    () => ({ cite: quote, openUnit: openUnitFromText, openDeviation, linkFor: textLinks, comment: commentFromFinding, placeFor: placeForFinding }),
+    [quote, openUnitFromText, openDeviation, textLinks, commentFromFinding, placeForFinding],
   );
   if (isLoading) {
     return (
@@ -2723,6 +2787,7 @@ export function PrView() {
               [["Z"], "fold / show skippable hunks"],
               [["n"], "comment (then a line number)"],
               [["a"], "comments for GitHub / for agent"],
+              ...(findingKindsOn ? [[[".", ","], "next / previous finding"] as [string[], string]] : []),
             ]}
           />
           <ShortcutGroup

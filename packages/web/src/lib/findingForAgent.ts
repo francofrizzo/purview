@@ -12,3 +12,12 @@ export function findingForAgent(f: Finding, unitTitle: string, kind?: string): s
     `In the change: ${unitTitle}`,
   ].join("\n\n") + "\n";
 }
+
+/**
+ * Several findings (each its row's agent text) as one task list: a line
+ * naming the PR, then each as a numbered task, to work through in order.
+ */
+export function findingsForAgent(pr: string, tasks: string[]): string {
+  const head = `Findings from a review of ${pr}. Work through them in order, one task each: for each, fix it if it holds, or explain why it does not.`;
+  return [head, ...tasks.map((t, i) => `## Task ${i + 1}\n\n${t.trim()}`)].join("\n\n") + "\n";
+}

@@ -22,7 +22,7 @@ export const EXPERIMENTS = [
   {
     id: "findingKinds",
     title: "Finding kinds",
-    hint: "Each warning on a unit says what it is: a possible bug, a contract break or untested behavior; with Architecture on, the unit's deviations show beside them. Analyses write kinds once this is on.",
+    hint: "Each warning says what it is: a possible bug, a contract break or untested behavior; with Architecture on, deviations join them. The Overview lists them all in a Findings section, a unit's open in its brief, any starts a comment, and . / , step through their lines. Analyses write kinds once this is on.",
   },
 ] as const satisfies readonly Experiment[];
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Architecture as ArchitectureData, ArchitectureDeviation } from "../../api/types";
+import type { Architecture as ArchitectureData, ArchitectureDecision, ArchitectureDeviation } from "../../api/types";
 import { architectureForAgent, deviationForAgent } from "../../lib/architectureForAgent";
 import { useExperiment } from "../../lib/experiments";
 import { CopyLink } from "../CopyForAgent";
@@ -33,7 +33,7 @@ function DocName({ path }: { path: string }) {
  * pointer is on it, a doc the PR changes opening in Files. A press opens it
  * too, for touch and the keyboard.
  */
-function SourcesButton({ sources, paths, onOpenFile }: { sources: string[]; paths: Set<string>; onOpenFile: (path: string) => void }) {
+export function SourcesButton({ sources, paths, onOpenFile }: { sources: string[]; paths: Set<string>; onOpenFile: (path: string) => void }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const leaving = useRef<number | null>(null);
@@ -264,61 +264,81 @@ export function ArchitectureSection({
           <p className="mb-1 text-2xs font-medium" style={{ color: "var(--fg-faint)" }}>
             <UiText>Worth documenting</UiText>
           </p>
-          <ul className="flex flex-col gap-1">
-            {decisions.map((d, i) => {
-              const unit = d.unit && units.has(d.unit) ? d.unit : undefined;
-              const body = (
-                <>
-                  <span className="text-[13px] font-medium leading-5" style={{ color: "var(--fg)" }}>
-                    <InlineMarkdown text={d.what} />
-                  </span>
-                  <span className="text-[13px] leading-5 sm:col-span-2 sm:px-2" style={{ color: "var(--fg-muted)" }}>
-                    <InlineMarkdown text={d.means} />
-                  </span>
-                  <span className="hidden justify-center sm:flex">{unit ? <UnitNumber number={numbers.get(unit) ?? 0} /> : null}</span>
-                </>
-              );
-              const row = `grid grid-cols-1 gap-x-2 gap-y-0.5 rounded-md px-2 py-1 text-left ${COLS}`;
-              return (
-                <li key={i} data-testid="architecture-decision">
-                  {unit ? (
-                    <button
-                      type="button"
-                      className={`${row} -mx-2 w-[calc(100%+1rem)] transition-colors hover:bg-[var(--bg-hover)]`}
-                      onClick={() => onOpenUnit(unit)}
-                      data-tip="Open the unit that makes this decision"
-                    >
-                      {body}
-                    </button>
-                  ) : (
-                    <div className={`${row} -mx-2`}>{body}</div>
-                  )}
-                  {d.docLine ? (
-                    <div className={`grid grid-cols-1 gap-x-2 pb-1 ${COLS}`} data-testid="architecture-docline">
-                      <span className="hidden sm:block" />
-                      <div className="flex flex-col gap-0.5 border-l-2 pl-2 sm:col-span-2 sm:ml-2" style={{ borderColor: "var(--border)" }}>
-                        <span className="text-xs leading-[18px]" style={{ color: "var(--fg-muted)" }}>
-                          <InlineMarkdown text={`“${d.docLine.text}”`} />
-                        </span>
-                        <span className="flex flex-wrap items-center gap-x-2 text-2xs" style={{ color: "var(--fg-faint)" }}>
-                          <span className="font-mono">
-                            {d.docLine.target}
-                            {d.docLine.heading ? ` · ${d.docLine.heading}` : ""}
-                          </span>
-                          <span data-testid="architecture-docline-copy">
-                            <CopyPathButton path={d.docLine.text} what="the line for the doc" label="Copy" />
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
+          <DecisionList decisions={decisions} numbers={numbers} units={units} onOpenUnit={onOpenUnit} />
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * What the PR decides that the docs say nothing about, each with the line the
+ * author could add to them; a decision a unit makes opens it.
+ */
+export function DecisionList({
+  decisions,
+  numbers,
+  units,
+  onOpenUnit,
+}: {
+  decisions: ArchitectureDecision[];
+  numbers: Map<string, number>;
+  units: Set<string>;
+  onOpenUnit: (unitId: string) => void;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {decisions.map((d, i) => {
+        const unit = d.unit && units.has(d.unit) ? d.unit : undefined;
+        const body = (
+          <>
+            <span className="text-[13px] font-medium leading-5" style={{ color: "var(--fg)" }}>
+              <InlineMarkdown text={d.what} />
+            </span>
+            <span className="text-[13px] leading-5 sm:col-span-2 sm:px-2" style={{ color: "var(--fg-muted)" }}>
+              <InlineMarkdown text={d.means} />
+            </span>
+            <span className="hidden justify-center sm:flex">{unit ? <UnitNumber number={numbers.get(unit) ?? 0} /> : null}</span>
+          </>
+        );
+        const row = `grid grid-cols-1 gap-x-2 gap-y-0.5 rounded-md px-2 py-1 text-left ${COLS}`;
+        return (
+          <li key={i} data-testid="architecture-decision">
+            {unit ? (
+              <button
+                type="button"
+                className={`${row} -mx-2 w-[calc(100%+1rem)] transition-colors hover:bg-[var(--bg-hover)]`}
+                onClick={() => onOpenUnit(unit)}
+                data-tip="Open the unit that makes this decision"
+              >
+                {body}
+              </button>
+            ) : (
+              <div className={`${row} -mx-2`}>{body}</div>
+            )}
+            {d.docLine ? (
+              <div className={`grid grid-cols-1 gap-x-2 pb-1 ${COLS}`} data-testid="architecture-docline">
+                <span className="hidden sm:block" />
+                <div className="flex flex-col gap-0.5 border-l-2 pl-2 sm:col-span-2 sm:ml-2" style={{ borderColor: "var(--border)" }}>
+                  <span className="text-xs leading-[18px]" style={{ color: "var(--fg-muted)" }}>
+                    <InlineMarkdown text={`“${d.docLine.text}”`} />
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-2xs" style={{ color: "var(--fg-faint)" }}>
+                    <span className="font-mono">
+                      {d.docLine.target}
+                      {d.docLine.heading ? ` · ${d.docLine.heading}` : ""}
+                    </span>
+                    <span data-testid="architecture-docline-copy">
+                      <CopyPathButton path={d.docLine.text} what="the line for the doc" label="Copy" />
+                    </span>
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -344,16 +364,7 @@ function DeviationRow({
   /** set (to a fresh value each time) when a unit opened this row */
   focused?: number;
 }) {
-  const where = `${d.code.file}:${d.code.line}`;
-  const ref = useRef<HTMLLIElement>(null);
-  const [marked, setMarked] = useState(false);
-  useEffect(() => {
-    if (focused === undefined) return;
-    ref.current?.scrollIntoView({ block: "center" });
-    setMarked(true);
-    const t = window.setTimeout(() => setMarked(false), 1600);
-    return () => window.clearTimeout(t);
-  }, [focused]);
+  const [ref, marked] = useFocusMark(focused);
   return (
     <li
       ref={ref}
@@ -377,29 +388,8 @@ function DeviationRow({
           />
           <InlineMarkdown text={d.what} />
         </span>
-        <span
-          className="flex flex-col gap-0.5 rounded bg-[var(--bg-hover)] px-2 py-1.5 text-[13px] leading-5 group-hover/arch:bg-[color-mix(in_srgb,var(--bg-hover),var(--fg)_6%)]"
-          style={{ color: "var(--fg)" }}
-          data-testid="architecture-rule"
-        >
-          <UiText className="sr-only">Rule: </UiText>
-          <span>
-            <InlineMarkdown text={`“${d.rule.quote}”`} />
-          </span>
-          <span className="font-mono text-2xs" style={{ color: "var(--fg-faint)" }}>
-            {d.rule.source}
-            {d.rule.heading ? ` · ${d.rule.heading}` : ""}
-          </span>
-        </span>
-        <span className="flex min-w-0 flex-col gap-0.5 rounded px-2 py-1.5" style={{ background: "var(--bg-inset)" }} data-testid="architecture-code">
-          <UiText className="sr-only">This PR: </UiText>
-          <code className="block whitespace-pre-wrap break-words font-mono text-xs leading-[18px]" style={{ color: "var(--fg)" }}>
-            {d.code.excerpt}
-          </code>
-          <span className="truncate font-mono text-2xs" style={{ color: "var(--fg-faint)" }}>
-            {where}
-          </span>
-        </span>
+        <RuleCell deviation={d} />
+        <CodeCell deviation={d} />
         <span className="hidden justify-center pt-1.5 sm:flex">{number !== undefined ? <UnitNumber number={number} /> : null}</span>
       </button>
       <div className={`grid grid-cols-1 gap-x-2 ${COLS}`}>
@@ -435,6 +425,58 @@ function DeviationRow({
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * A row a unit opened: scrolled to and marked for a moment. `focused` is set
+ * to a fresh value each time it is opened.
+ */
+export function useFocusMark(focused: number | undefined) {
+  const ref = useRef<HTMLLIElement>(null);
+  const [marked, setMarked] = useState(false);
+  useEffect(() => {
+    if (focused === undefined) return;
+    ref.current?.scrollIntoView({ block: "center" });
+    setMarked(true);
+    const t = window.setTimeout(() => setMarked(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [focused]);
+  return [ref, marked] as const;
+}
+
+/** A deviation's rule as the docs say it, with its source: a neutral cell, neither side of a diff. */
+export function RuleCell({ deviation: d }: { deviation: ArchitectureDeviation }) {
+  return (
+    <span
+      className="flex flex-col gap-0.5 rounded bg-[var(--bg-hover)] px-2 py-1.5 text-[13px] leading-5 group-hover/arch:bg-[color-mix(in_srgb,var(--bg-hover),var(--fg)_6%)]"
+      style={{ color: "var(--fg)" }}
+      data-testid="architecture-rule"
+    >
+      <UiText className="sr-only">Rule: </UiText>
+      <span>
+        <InlineMarkdown text={`“${d.rule.quote}”`} />
+      </span>
+      <span className="font-mono text-2xs" style={{ color: "var(--fg-faint)" }}>
+        {d.rule.source}
+        {d.rule.heading ? ` · ${d.rule.heading}` : ""}
+      </span>
+    </span>
+  );
+}
+
+/** The PR's code that breaks the rule, on the well code sits in, with its place. */
+export function CodeCell({ deviation: d }: { deviation: ArchitectureDeviation }) {
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5 rounded px-2 py-1.5" style={{ background: "var(--bg-inset)" }} data-testid="architecture-code">
+      <UiText className="sr-only">This PR: </UiText>
+      <code className="block whitespace-pre-wrap break-words font-mono text-xs leading-[18px]" style={{ color: "var(--fg)" }}>
+        {d.code.excerpt}
+      </code>
+      <span className="truncate font-mono text-2xs" style={{ color: "var(--fg-faint)" }}>
+        {`${d.code.file}:${d.code.line}`}
+      </span>
+    </span>
   );
 }
 

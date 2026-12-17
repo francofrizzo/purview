@@ -6,8 +6,9 @@
  * from what it writes rather than taught a link syntax.
  */
 
-import type { ArchitectureDeviation, ChatRef, FileEntry, Finding, FindingKind, Hunk, PrDetail, ReviewUnit } from "../api/types";
+import type { ArchitectureDeviation, ChatRef, FileEntry, FilesJson, Finding, FindingKind, Hunk, PrDetail, ReviewUnit } from "../api/types";
 import type { CodeLink } from "../components/Markdown";
+import { isLineInDiff } from "./comments";
 import { hunkIdsOf } from "./units";
 import { unitDisplayNumbers } from "./unitOrder";
 
@@ -57,8 +58,8 @@ export function findingRef(unitId: string, index: number): ChatRef {
   return { kind: "finding", id: `${unitId}#${index}` };
 }
 
-/** The diff lines a finding cites, as `path:line` (new side), once each. */
-function citedLines(f: Finding, files: Pick<FileEntry, "path">[]): Set<string> {
+/** The diff lines a finding cites, as `path:line` (new side), once each, in its evidence's order. */
+function citedLines(f: Pick<Finding, "evidence">, files: Pick<FileEntry, "path">[]): Set<string> {
   const places = new Set<string>();
   for (const place of f.evidence) {
     const t = resolveCodeTarget(place, { unitIds: new Set(), files });
@@ -148,6 +149,64 @@ export function nearestHunk(hunks: Pick<Hunk, "id" | "newStart" | "newLines">[],
     if (!best || d < best.d) best = { id: h.id, d };
   }
   return best?.id ?? null;
+}
+
+/** A line of the diff a draft can sit on. */
+export interface CommentPlace {
+  file: string;
+  line: number;
+  side: "LEFT" | "RIGHT";
+}
+
+/**
+ * Where a comment from a finding goes: the first of its places that is a
+ * line of the diff, on the new side, or on the old one where only a removed
+ * line has it. None when no place is a diff line (a caller outside the PR, a
+ * whole file, a glob).
+ */
+export function commentPlace(places: string[], files: FilesJson): CommentPlace | null {
+  for (const place of places) {
+    if (place.includes("*")) continue;
+    const t = resolveCodeTarget(place, { unitIds: new Set(), files: files.files });
+    if (t?.kind !== "file" || t.line === undefined) continue;
+    if (isLineInDiff(files, t.path, t.line, "RIGHT")) return { file: t.path, line: t.line, side: "RIGHT" };
+    if (isLineInDiff(files, t.path, t.line, "LEFT")) return { file: t.path, line: t.line, side: "LEFT" };
+  }
+  return null;
+}
+
+/**
+ * The marked lines in reading order, as `path:line` keys of `warningLines`:
+ * each unit's warnings (in `units`' order, each's places in its evidence's
+ * order), then its deviations; a deviation whose unit is not listed comes
+ * last. A line marked twice is one stop, where it first comes.
+ */
+export function findingStops(
+  units: Pick<ReviewUnit, "id" | "findings">[],
+  files: Pick<FileEntry, "path">[],
+  deviations: ArchitectureDeviation[] = [],
+): string[] {
+  const out = new Set<string>();
+  const deviationKey = (d: ArchitectureDeviation) => {
+    const path = resolveDiffPath(d.code.file, files);
+    return path ? `${path}:${d.code.line}` : null;
+  };
+  const ids = new Set(units.map((u) => u.id));
+  for (const u of units) {
+    for (const f of u.findings ?? []) {
+      if (f.severity !== "warning") continue;
+      for (const key of citedLines(f, files)) out.add(key);
+    }
+    for (const d of deviations) {
+      const key = d.code.unit === u.id ? deviationKey(d) : null;
+      if (key) out.add(key);
+    }
+  }
+  for (const d of deviations) {
+    const key = ids.has(d.code.unit) ? null : deviationKey(d);
+    if (key) out.add(key);
+  }
+  return [...out];
 }
 
 /** Unit ids, for the linker's exact-match lookup. */

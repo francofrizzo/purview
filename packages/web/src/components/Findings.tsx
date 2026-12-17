@@ -2,12 +2,12 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import type { ArchitectureDeviation, ChatRef, Finding } from "../api/types";
 import { deviationForAgent } from "../lib/architectureForAgent";
 import { useExperiment } from "../lib/experiments";
-import { findingRef, type LineFlag, type LineFlagKind } from "../lib/codeLinks";
+import { findingRef, type CommentPlace, type LineFlag, type LineFlagKind } from "../lib/codeLinks";
 import { refKey } from "../lib/chatRefs";
 import { findingForAgent } from "../lib/findingForAgent";
 import { QuoteButton } from "./ChatPanel";
 import { CopyLink } from "./CopyForAgent";
-import { IconDeviation, IconFindingBug, IconFindingContract, IconFindingUntested, IconWarning } from "./icons";
+import { IconComment, IconDeviation, IconFindingBug, IconFindingContract, IconFindingUntested, IconWarning } from "./icons";
 import { UiText } from "./UiText";
 import { CodeLinkContext, InlineMarkdown, type CodeLink } from "./Markdown";
 
@@ -34,8 +34,52 @@ export interface FindingActions {
   openDeviation?: (index: number) => void;
   /** the PR's code linker, for a popover drawn outside the panes that provide it */
   linkFor?: ((text: string) => CodeLink | null) | null;
+  /** a new draft on a line of the diff, holding `body` (finding kinds on) */
+  comment?: (place: CommentPlace, body: string) => void;
+  /** where a comment from these places goes: the first that is a diff line (see commentPlace) */
+  placeFor?: (places: string[]) => CommentPlace | null;
 }
 export const FindingActionsContext = createContext<FindingActions>({});
+
+/**
+ * The marked line whose popover a step through the findings (`.` and `,`)
+ * opens: the diff's own flags array for that line, matched by identity, and
+ * the step's nonce, so each step opens it once.
+ */
+export const LineFlagsOpenContext = createContext<{ flags: LineFlag[] | null; nonce: number }>({ flags: null, nonce: 0 });
+
+/**
+ * "Comment": a new draft on the first of `places` that is a line of the diff,
+ * holding `body`. Where no place is one, it stays, disabled, saying why.
+ * Nothing while finding kinds is off.
+ */
+export function CommentAction({ places, body, labeled = false }: { places: string[]; body: string; labeled?: boolean }) {
+  const kinds = useExperiment("findingKinds");
+  const { comment, placeFor } = useContext(FindingActionsContext);
+  if (!kinds || !comment || !placeFor) return null;
+  const place = placeFor(places);
+  const tip = place
+    ? `Comment on ${place.file.slice(place.file.lastIndexOf("/") + 1)}:${place.line}${place.side === "LEFT" ? " (removed line)" : ""}, starting from this text`
+    : "None of its places is a line in this diff";
+  return (
+    <button
+      type="button"
+      className={`inline-flex flex-none items-center gap-1 rounded p-0.5 text-2xs ${place ? "hover:!text-[var(--fg)]" : "cursor-default opacity-50"}`}
+      style={{ color: "var(--fg-faint)" }}
+      aria-label="Comment"
+      aria-disabled={place ? undefined : true}
+      data-testid="finding-comment"
+      data-tip={tip}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (place) comment(place, body);
+      }}
+    >
+      <IconComment width={12} height={12} />
+      {labeled ? <UiText>Comment</UiText> : null}
+    </button>
+  );
+}
 
 /**
  * The unit's warnings, each with where it was verified; on hover, a cite in
@@ -49,6 +93,7 @@ export function FindingList({
   unit,
   cited = [],
   deviations = [],
+  body = false,
 }: {
   findings: Finding[];
   unit: { id: string; title: string };
@@ -56,21 +101,29 @@ export function FindingList({
   cited?: { unit: { id: string; title: string }; index: number; finding: Finding }[];
   /** the Overview's deviations whose code sits in this unit, by their index there */
   deviations?: { index: number; deviation: ArchitectureDeviation }[];
+  /** at the brief's body size, not the small print (finding kinds on, where the list opens by itself) */
+  body?: boolean;
 }) {
   const kinds = useExperiment("findingKinds");
   const own = findings.map((finding, index) => ({ finding, index })).filter(({ finding }) => finding.severity === "warning");
   return (
-    <ul className="space-y-1.5" data-testid="unit-findings">
+    <ul className={body ? "space-y-2" : "space-y-1.5"} data-testid="unit-findings" data-size={body ? "body" : undefined}>
       {own.map(({ finding, index }) => (
-        <FindingRow key={`own-${index}`} finding={finding} unit={unit} index={index} />
+        <FindingRow key={`own-${index}`} finding={finding} unit={unit} index={index} body={body} />
       ))}
       {cited.map((c) => (
-        <FindingRow key={`cited-${c.unit.id}-${c.index}`} finding={c.finding} unit={c.unit} index={c.index} from />
+        <FindingRow key={`cited-${c.unit.id}-${c.index}`} finding={c.finding} unit={c.unit} index={c.index} from body={body} />
       ))}
-      {kinds ? deviations.map(({ index, deviation }) => <DeviationRow key={`deviation-${index}`} deviation={deviation} index={index} />) : null}
+      {kinds ? deviations.map(({ index, deviation }) => <DeviationRow key={`deviation-${index}`} deviation={deviation} index={index} body={body} />) : null}
     </ul>
   );
 }
+
+/** A row's type and icon, by its size: the small print, or the brief's body. */
+const ROW_SIZE = {
+  small: { row: "gap-1.5 text-2xs leading-4", icon: 10, iconPad: "pt-[3px]" },
+  body: { row: "gap-2 text-xs leading-5", icon: 12, iconPad: "pt-1" },
+} as const;
 
 /**
  * The warnings and deviations on one diff line, in the popover its gutter
@@ -93,11 +146,25 @@ export function LineFlagsPanel({ flags }: { flags: LineFlag[] }) {
   );
 }
 
-/** The cite and copy buttons at a row's end; on hover unless `shown`. */
-function RowActions({ cite, copy, copyTip, shown }: { cite?: () => void; copy: () => string; copyTip: string; shown?: boolean }) {
+/** The comment, cite and copy buttons at a row's end; on hover unless `shown`. */
+export function RowActions({
+  comment,
+  cite,
+  copy,
+  copyTip,
+  shown,
+}: {
+  /** a comment from the row: its places and the draft's text */
+  comment?: { places: string[]; body: string };
+  cite?: () => void;
+  copy: () => string;
+  copyTip: string;
+  shown?: boolean;
+}) {
   const hover = shown ? "" : "opacity-0 transition-opacity focus-within:opacity-100 group-hover/finding:opacity-100";
   return (
     <span className={`ml-auto flex flex-none items-center gap-0.5 ${hover}`}>
+      {comment ? <CommentAction places={comment.places} body={comment.body} /> : null}
       {cite ? <QuoteButton onClick={cite} about="this finding" className="!opacity-100" /> : null}
       <CopyLink text={copy} label="" tip={copyTip} testId="finding-copy" />
     </span>
@@ -110,6 +177,7 @@ function FindingRow({
   index,
   from = false,
   actions = false,
+  body = false,
 }: {
   finding: Finding;
   unit: { id: string; title: string };
@@ -119,15 +187,18 @@ function FindingRow({
   from?: boolean;
   /** show the buttons, not only on hover */
   actions?: boolean;
+  /** at the brief's body size */
+  body?: boolean;
 }) {
   const kinds = useExperiment("findingKinds");
   const { cite, openUnit } = useContext(FindingActionsContext);
   const look = kinds && f.kind ? FLAG_LOOK[f.kind] : null;
   const Icon = look?.Icon ?? IconWarning;
+  const size = ROW_SIZE[body ? "body" : "small"];
   return (
-    <li className="group/finding flex items-start gap-1.5 text-2xs leading-4" data-testid="unit-finding" data-kind={look ? f.kind : undefined} data-from={from ? unit.id : undefined}>
-      <span className="flex-none pt-[3px]" style={{ color: "var(--warn)" }} data-tip={look?.label ?? "warning"} aria-label={look?.label ?? "warning"}>
-        <Icon width={10} height={10} />
+    <li className={`group/finding flex items-start ${size.row}`} data-testid="unit-finding" data-kind={look ? f.kind : undefined} data-from={from ? unit.id : undefined}>
+      <span className={`flex-none ${size.iconPad}`} style={{ color: "var(--warn)" }} data-tip={look?.label ?? "warning"} aria-label={look?.label ?? "warning"}>
+        <Icon width={size.icon} height={size.icon} />
       </span>
       <span className="min-w-0">
         {look ? (
@@ -138,10 +209,11 @@ function FindingRow({
         <span style={{ color: "var(--fg-muted)" }}>
           <InlineMarkdown text={f.text} />
         </span>
-        <Evidence places={f.evidence} />
-        {from ? <UnitOf unit={unit} onOpen={openUnit} /> : null}
+        <Evidence places={f.evidence} className={body ? "text-2xs" : ""} />
+        {from ? <UnitOf unit={unit} onOpen={openUnit} className={body ? "text-2xs" : ""} /> : null}
       </span>
       <RowActions
+        comment={{ places: f.evidence, body: f.text }}
         cite={cite ? () => cite(findingRef(unit.id, index)) : undefined}
         copy={() => findingForAgent(f, unit.title, look?.label)}
         copyTip="Copy as a task for an agent"
@@ -152,10 +224,10 @@ function FindingRow({
 }
 
 /** "in <unit>": the unit a finding belongs to, opening it. */
-function UnitOf({ unit, onOpen }: { unit: { id: string; title: string }; onOpen?: (id: string) => void }) {
+export function UnitOf({ unit, onOpen, className = "" }: { unit: { id: string; title: string }; onOpen?: (id: string) => void; className?: string }) {
   // "in" sits inside the button: a button never wraps beside text, so a long title would leave it alone on its line.
   return (
-    <span className="mt-1 block truncate" style={{ color: "var(--fg-faint)" }} data-testid="finding-unit">
+    <span className={`mt-1 block truncate ${className}`} style={{ color: "var(--fg-faint)" }} data-testid="finding-unit">
       {onOpen ? (
         <button
           type="button"
@@ -178,13 +250,14 @@ function UnitOf({ unit, onOpen }: { unit: { id: string; title: string }; onOpen?
   );
 }
 
-function DeviationRow({ deviation: d, index, actions = false }: { deviation: ArchitectureDeviation; index: number; actions?: boolean }) {
+function DeviationRow({ deviation: d, index, actions = false, body = false }: { deviation: ArchitectureDeviation; index: number; actions?: boolean; body?: boolean }) {
   const { cite, openDeviation } = useContext(FindingActionsContext);
   const source = `${d.rule.source}${d.rule.heading ? ` · ${d.rule.heading}` : ""}`;
+  const size = ROW_SIZE[body ? "body" : "small"];
   return (
-    <li className="group/finding flex items-start gap-1.5 text-2xs leading-4" data-testid="unit-deviation">
-      <span className="flex-none pt-[3px]" style={{ color: "var(--warn)" }} data-tip="Architecture deviation" aria-label="Architecture deviation">
-        <IconDeviation width={10} height={10} />
+    <li className={`group/finding flex items-start ${size.row}`} data-testid="unit-deviation">
+      <span className={`flex-none ${size.iconPad}`} style={{ color: "var(--warn)" }} data-tip="Architecture deviation" aria-label="Architecture deviation">
+        <IconDeviation width={size.icon} height={size.icon} />
       </span>
       <span className="min-w-0">
         <span className="mr-1 font-medium" style={{ color: "var(--fg)" }}>
@@ -193,14 +266,14 @@ function DeviationRow({ deviation: d, index, actions = false }: { deviation: Arc
         <span style={{ color: "var(--fg-muted)" }}>
           <InlineMarkdown text={d.what} />
         </span>
-        <span className="mt-0.5 block font-mono" style={{ color: "var(--fg-faint)" }}>
+        <span className={`mt-0.5 block font-mono ${body ? "text-2xs" : ""}`} style={{ color: "var(--fg-faint)" }}>
           {openDeviation ? (
             <button
               type="button"
               className="rounded text-left underline decoration-dotted underline-offset-2 transition-colors hover:bg-[var(--accent-soft)]"
               style={{ color: "var(--accent)" }}
               data-testid="unit-deviation-open"
-              data-tip="The rule beside the code, in the Overview's Architecture"
+              data-tip="The rule beside the code, in the Overview's Findings"
               onClick={() => openDeviation(index)}
             >
               {source}
@@ -211,6 +284,7 @@ function DeviationRow({ deviation: d, index, actions = false }: { deviation: Arc
         </span>
       </span>
       <RowActions
+        comment={{ places: [`${d.code.file}:${d.code.line}`], body: d.what }}
         cite={cite ? () => cite({ kind: "deviation", id: String(index) }) : undefined}
         copy={() => deviationForAgent(d)}
         copyTip="Copy the rule, the place and the code as a task for an agent"
@@ -230,7 +304,7 @@ const PLACES_SHOWN = 2;
  * glob is where a search found nothing. Past two, the rest wait behind
  * "+N places". The whole checkout (`.`) is no place to show.
  */
-function Evidence({ places: all }: { places: string[] }) {
+export function Evidence({ places: all, className = "" }: { places: string[]; className?: string }) {
   const linkFor = useContext(CodeLinkContext);
   const [open, setOpen] = useState(false);
   const places = all.filter((p) => p !== ".");
@@ -240,7 +314,7 @@ function Evidence({ places: all }: { places: string[] }) {
   return (
     // Its own line under the finding, each place kept whole where it fits; a
     // name longer than the column breaks rather than running out of it.
-    <span className="mt-1 flex flex-wrap gap-x-2 font-mono [overflow-wrap:anywhere]" style={{ color: "var(--fg-faint)" }} data-testid="finding-evidence">
+    <span className={`mt-1 flex flex-wrap gap-x-2 font-mono [overflow-wrap:anywhere] ${className}`} style={{ color: "var(--fg-faint)" }} data-testid="finding-evidence">
       {shown.map((ref) => {
         const link = ref.includes("*") ? null : linkFor?.(ref);
         if (!link) {

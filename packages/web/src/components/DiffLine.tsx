@@ -1,7 +1,7 @@
 import type { LineFlag, LineFlagKind } from "../lib/codeLinks";
-import { FLAG_LOOK, LineFlagsPanel } from "./Findings";
+import { FLAG_LOOK, LineFlagsOpenContext, LineFlagsPanel } from "./Findings";
 import { FloatingPanel } from "./FloatingPanel";
-import { memo, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { DisplayThread } from "../lib/threads";
 import type { Tok } from "../lib/highlight";
 import type { CharRange, DiffRow } from "../lib/diffModel";
@@ -369,6 +369,9 @@ function Gutter({
  * keeps it open until a press elsewhere or Escape. Its press stays its own,
  * so it never starts a line selection.
  */
+/** The last step (its nonce) whose popover opened: one opening per step. */
+let openedStep = 0;
+
 function LineFlagMark({ flags, kind }: { flags: LineFlag[]; kind?: LineFlagKind }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<"hover" | "pinned" | null>(null);
@@ -382,6 +385,15 @@ function LineFlagMark({ flags, kind }: { flags: LineFlag[]; kind?: LineFlagKind 
   const enter = () => later(() => setOpen((o) => o ?? "hover"), 150);
   const leave = () => later(() => setOpen((o) => (o === "hover" ? null : o)), 250);
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  // A step through the findings landed here: open, as a click would. Once
+  // per step, even when the row remounts as the diff scrolls.
+  const stepped = useContext(LineFlagsOpenContext);
+  useEffect(() => {
+    if (stepped.flags !== flags || !stepped.nonce || openedStep === stepped.nonce) return;
+    openedStep = stepped.nonce;
+    window.clearTimeout(timer.current);
+    setOpen("pinned");
+  }, [stepped, flags]);
   const Icon = kind ? FLAG_LOOK[kind].Icon : IconWarning;
   const label = kind ? FLAG_LOOK[kind].label : flags.length === 1 ? "Warning" : `${flags.length} warnings`;
   return (

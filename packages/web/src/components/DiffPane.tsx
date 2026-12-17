@@ -85,6 +85,7 @@ import {
   type LineSide,
   type OnDefinitionClick,
 } from "./DiffLine";
+import { LineFlagsOpenContext } from "./Findings";
 import { GeneratedTag } from "./Generated";
 import { targetKey, type CommentTarget } from "./Drafts";
 import { CommentBubble, InlineCommentList, type InlineCommentActions } from "./InlineComments";
@@ -308,6 +309,8 @@ export interface DiffPaneProps {
     fileComments?: boolean;
     /** the thread the reader came for: shown open where it lands */
     threadId?: string;
+    /** open the line's findings popover once landed (a step with `.` or `,`) */
+    openFlags?: boolean;
   } | null;
   /**
    * The selected unit's heart (hunk id -> its segments): those hunks are
@@ -698,6 +701,15 @@ export function DiffPane({
   );
   const warningAt = (path: string, line: number | undefined) =>
     line === undefined ? undefined : warnings.get(`${path}:${line}`);
+  // A step through the findings opens the popover of the line it landed on
+  // (see the jumpToHunk effect): that line's flags, by identity.
+  const [flagStep, setFlagStep] = useState<{ key: string; nonce: number } | null>(null);
+  const flagStepTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(flagStepTimer.current), []);
+  const flagsOpen = useMemo(
+    () => ({ flags: flagStep ? (warnings.get(flagStep.key) ?? null) : null, nonce: flagStep?.nonce ?? 0 }),
+    [flagStep, warnings],
+  );
   const warningKindAt = (path: string, line: number | undefined) => {
     const flags = kinds && line !== undefined ? warnings.get(`${path}:${line}`) : undefined;
     return flags ? lineFlagKind(flags) : undefined;
@@ -2490,6 +2502,27 @@ export function DiffPane({
       virtualizer.scrollToIndex(target, { align: "center" });
       again = requestAnimationFrame(() => virtualizer.scrollToIndex(target, { align: "center" }));
     });
+    // A step through the findings opens the line's popover once the scroll
+    // has settled (a scroll that moves its mark closes it). Its own timer:
+    // the rerenders the landing causes must not cancel it.
+    const file = entries.find((e) => e.hunk.id === jumpToHunk.hunkId)?.hunk.file;
+    if (jumpToHunk.openFlags && file && line !== undefined) {
+      const step = { key: `${file}:${line}`, nonce: jumpToHunk.nonce };
+      // Settled: the pane's scroll unchanged over two looks, 60ms apart
+      // (a unit just opened measures its rows for a while), or 1.5s gone.
+      let last = -1;
+      let still = 0;
+      let tries = 0;
+      const look = () => {
+        const top = scrollRef.current?.scrollTop ?? 0;
+        still = top === last ? still + 1 : 0;
+        last = top;
+        if (still >= 2 || ++tries > 25) setFlagStep(step);
+        else flagStepTimer.current = window.setTimeout(look, 60);
+      };
+      window.clearTimeout(flagStepTimer.current);
+      flagStepTimer.current = window.setTimeout(look, 60);
+    }
     return () => {
       cancelAnimationFrame(frame);
       if (again !== null) cancelAnimationFrame(again);
@@ -2793,6 +2826,7 @@ export function DiffPane({
   };
 
   return (
+    <LineFlagsOpenContext.Provider value={flagsOpen}>
     <div className="relative flex h-full flex-col">
       {linePrompt ? (
         <form
@@ -3025,6 +3059,7 @@ export function DiffPane({
         </div>
       </div>
     </div>
+    </LineFlagsOpenContext.Provider>
   );
 
   /** Every comment anchored to a line this hunk contains, in row order. */
