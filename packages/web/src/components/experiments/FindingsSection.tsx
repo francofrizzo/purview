@@ -5,7 +5,7 @@ import { findingRef, type LineFlagKind } from "../../lib/codeLinks";
 import { findingForAgent, findingsForAgent } from "../../lib/findingForAgent";
 import { CopyLink } from "../CopyForAgent";
 import { Evidence, FindingActionsContext, FLAG_LOOK, RowActions, UnitOf } from "../Findings";
-import { IconComment, IconWarning } from "../icons";
+import { IconWarning } from "../icons";
 import { InlineMarkdown } from "../Markdown";
 import { SectionHead } from "../SectionHead";
 import { UiText } from "../UiText";
@@ -69,8 +69,6 @@ export function FindingsSection({
   onOpenUnit,
   onOpenFile,
   onOpenCode,
-  onCommentWithRule,
-  inDiff,
   focus,
 }: {
   meta: Pick<PrMeta, "owner" | "repo" | "number" | "title">;
@@ -83,9 +81,6 @@ export function FindingsSection({
   onOpenUnit: (unitId: string) => void;
   onOpenFile: (path: string) => void;
   onOpenCode: (unitId: string, file: string, line: number) => void;
-  onCommentWithRule?: (deviation: ArchitectureDeviation) => void;
-  /** whether a line of the head is in the diff, where a draft can sit */
-  inDiff: (file: string, line: number) => boolean;
   /** a deviation a unit opened: scrolled to and marked for a moment */
   focus?: { index: number; nonce: number } | null;
 }) {
@@ -156,11 +151,6 @@ export function FindingsSection({
                         onOpenUnit={onOpenUnit}
                         onOpen={() =>
                           item.unit ? onOpenCode(item.unit.id, item.deviation.code.file, item.deviation.code.line) : onOpenFile(item.deviation.code.file)
-                        }
-                        onCommentWithRule={
-                          onCommentWithRule && item.unit && inDiff(item.deviation.code.file, item.deviation.code.line)
-                            ? () => onCommentWithRule(item.deviation)
-                            : undefined
                         }
                         focused={focus?.index === item.index ? focus.nonce : undefined}
                       />
@@ -299,7 +289,6 @@ function DeviationItem({
   onCheck,
   onOpenUnit,
   onOpen,
-  onCommentWithRule,
   focused,
 }: {
   item: Extract<Item, { deviation: ArchitectureDeviation }>;
@@ -307,7 +296,6 @@ function DeviationItem({
   onCheck: () => void;
   onOpenUnit: (unitId: string) => void;
   onOpen: () => void;
-  onCommentWithRule?: () => void;
   focused?: number;
 }) {
   const { cite } = useContext(FindingActionsContext);
@@ -352,22 +340,7 @@ function DeviationItem({
           <InlineMarkdown text={d.why} />
         </p>
       ) : null}
-      <span className="flex items-center gap-3 text-xs">
-        {unit ? <UnitOf unit={unit} onOpen={onOpenUnit} className="min-w-0" /> : null}
-        {onCommentWithRule ? (
-          <button
-            type="button"
-            className="ml-auto mt-1 inline-flex flex-none items-center gap-1 text-2xs opacity-0 transition-opacity hover:!text-[var(--fg)] focus-visible:opacity-100 group-hover/finding:opacity-100"
-            style={{ color: "var(--fg-faint)" }}
-            data-testid="architecture-comment"
-            data-tip="A draft on this line, quoting the rule"
-            onClick={onCommentWithRule}
-          >
-            <IconComment width={12} height={12} />
-            <UiText>Comment with the rule</UiText>
-          </button>
-        ) : null}
-      </span>
+      {unit ? <UnitOf unit={unit} onOpen={onOpenUnit} className="min-w-0 text-xs" /> : null}
     </Row>
   );
 }

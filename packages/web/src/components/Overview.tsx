@@ -221,8 +221,6 @@ export function Overview({
               onOpenUnit={onOpenUnit}
               onOpenFile={onOpenFile}
               onOpenCode={onOpenCode ?? ((unitId) => onOpenUnit(unitId))}
-              onCommentWithRule={onCommentWithRule}
-              inDiff={(file, line) => isLineInDiff(detail.files, file, line, "RIGHT")}
               focus={deviationFocus}
             />
           ) : null}

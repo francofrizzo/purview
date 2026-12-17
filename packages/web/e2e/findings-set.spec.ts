@@ -3,7 +3,7 @@ import { UNITS, hunkHeader, openPr, openUnit } from "./helpers";
 
 /**
  * The `findingKinds` experiment's PR-wide findings: the Overview's Findings
- * section, a comment from a finding, a unit's findings open in its brief, and
+ * section, a comment from a finding, a unit's findings at body size, and
  * `.` / `,` stepping through the marked lines.
  */
 
@@ -154,6 +154,7 @@ test("Comment is in the unit's list and the gutter popover; with no diff line am
   await page.addInitScript(() => localStorage.setItem("reviewer.mockFindings", "unplaced"));
   await openPr(page);
   await openUnit(page, UNITS.reconcile);
+  await page.getByTestId("findings-toggle").click();
   const untested = page.getByTestId("unit-findings").locator('[data-kind="untested"]');
   await expect(untested.getByTestId("finding-comment")).toHaveAttribute("aria-disabled", "true");
   await expect(untested.getByTestId("finding-comment")).toHaveAttribute("data-tip", "None of its places is a line in this diff");
@@ -169,29 +170,18 @@ test("Comment is in the unit's list and the gutter popover; with no diff line am
   await expect(page.getByTestId("composer-textarea")).toHaveValue(new RegExp(BUG.replace(/[()]/g, "\\$&")));
 });
 
-test("with finding kinds on, a unit's findings are open in its brief at body size, and fold per unit", async ({ page }) => {
+test("with finding kinds on, a unit's findings open from its chip at body size", async ({ page }) => {
   await withExperiments(page, "architecture,findingKinds");
   await openPr(page);
   await openUnit(page, UNITS.charge);
+  const toggle = page.getByTestId("findings-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("unit-findings")).toHaveCount(0);
+  await toggle.click();
   const list = page.getByTestId("unit-findings");
   await expect(list).toBeVisible();
   await expect(list).toHaveAttribute("data-size", "body");
   await expect(list.getByTestId("unit-finding").first()).toContainText("Possible bug");
-  const toggle = page.getByTestId("findings-toggle");
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await toggle.click();
-  await expect(list).toHaveCount(0);
-  // Another unit's stay open; coming back, this one stays folded.
-  await openUnit(page, UNITS.reconcile);
-  await expect(page.getByTestId("unit-findings")).toBeVisible();
-  await openUnit(page, UNITS.charge);
-  await expect(page.getByTestId("findings-toggle")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("unit-findings")).toHaveCount(0);
-  // Remembered in memory only: a reload opens it again.
-  await page.reload();
-  await expect(page.getByTestId("unit-header")).toBeVisible();
-  await openUnit(page, UNITS.charge);
-  await expect(page.getByTestId("unit-findings")).toBeVisible();
 });
 
 test(". and , step through the findings' lines in reading order, opening each line's popover", async ({ page }) => {

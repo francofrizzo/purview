@@ -163,7 +163,7 @@ export function RowActions({
 }) {
   const hover = shown ? "" : "opacity-0 transition-opacity focus-within:opacity-100 group-hover/finding:opacity-100";
   return (
-    <span className={`ml-auto flex flex-none items-center gap-0.5 ${hover}`}>
+    <span className={`ml-auto flex flex-none flex-col items-center gap-1 self-start ${hover}`}>
       {comment ? <CommentAction places={comment.places} body={comment.body} /> : null}
       {cite ? <QuoteButton onClick={cite} about="this finding" className="!opacity-100" /> : null}
       <CopyLink text={copy} label="" tip={copyTip} testId="finding-copy" />

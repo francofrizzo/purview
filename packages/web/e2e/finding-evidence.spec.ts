@@ -97,7 +97,7 @@ test("with finding kinds on, a warning says its kind, and a unit's architecture 
   await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "architecture,findingKinds"));
   await openPr(page);
   await openUnit(page, UNITS.charge);
-  // Open by itself with finding kinds on.
+  await page.getByTestId("findings-toggle").click();
   const finding = page.getByTestId("unit-finding").first();
   await expect(finding).toHaveAttribute("data-kind", "bug");
   await expect(finding).toContainText("Possible bug");
