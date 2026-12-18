@@ -7,11 +7,10 @@ import { toJsonSchemaCompat } from "@modelcontextprotocol/sdk/server/zod-json-sc
 import { loadState, setGhRunner } from "@reviewer/core";
 import { reviewRunPrompt } from "../src/agent/review-tools/prompts.js";
 import { createReviewOperations } from "../src/agent/review-tools/operations.js";
-import { writeConfig } from "../src/config.js";
 import type { AgentRunRequest } from "../src/agent/types.js";
 import { buildFixture, key } from "./fixtures.js";
 
-/** The `findingKinds` experiment: asked for and shown to the run only while it is on. */
+/** Finding kinds: asked for in the prompt and shown in the tool schema. */
 
 let root: string;
 let checkout: string;
@@ -47,20 +46,7 @@ const shown = (name: string) => {
   return JSON.stringify(tool.wire ? tool.wire(json) : json);
 };
 
-describe("with the experiment off", () => {
-  it("no prompt asks for kinds, and set_analysis shows findings without one", () => {
-    for (const incremental of [false, true]) {
-      expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).not.toContain("FINDING KINDS");
-    }
-    const schema = shown("set_analysis");
-    expect(schema).toContain('"evidence"');
-    expect(schema).not.toContain('"untested"');
-  });
-});
-
-describe("with the experiment on", () => {
-  beforeEach(() => writeConfig({ experiments: { findingKinds: true } }, root));
-
+describe("finding kinds", () => {
   it("the run is asked for a kind on every warning, only with a checkout", () => {
     for (const incremental of [false, true]) {
       expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).toContain("FINDING KINDS: give every warning a `kind`.");

@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { UNITS, hunkHeader, openPr, openUnit } from "./helpers";
 
 /**
- * The `findingKinds` experiment's PR-wide findings: the Overview's Findings
+ * The PR-wide findings: the Overview's Findings
  * section, a comment from a finding, a unit's findings at body size, and
  * `.` / `,` stepping through the marked lines.
  */
@@ -20,8 +20,8 @@ async function openOverview(page: Page) {
 const BUG = "refundCharge() still keys off the raw orderId";
 const OTHER = "The nightly run reads failed ledger rows as charges";
 
-test("with finding kinds on, the Overview lists every finding by kind in Architecture's place", async ({ page }) => {
-  await withExperiments(page, "architecture,findingKinds");
+test("the Overview lists every finding by kind in Architecture's place", async ({ page }) => {
+  await withExperiments(page, "architecture");
   await openOverview(page);
   const section = page.getByTestId("overview-findings");
   await expect(section).toBeVisible();
@@ -66,7 +66,7 @@ test("with finding kinds on, the Overview lists every finding by kind in Archite
 
 test("the Findings section copies the ticked findings, or all of them, as one task list", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await withExperiments(page, "architecture,findingKinds");
+  await withExperiments(page, "architecture");
   await openOverview(page);
   const section = page.getByTestId("overview-findings");
   const copy = section.getByTestId("findings-copy");
@@ -102,7 +102,7 @@ test("the Findings section copies the ticked findings, or all of them, as one ta
 });
 
 test("an analysis with no warnings says so in the Findings section", async ({ page }) => {
-  await withExperiments(page, "architecture,findingKinds");
+  await withExperiments(page, "architecture");
   await page.addInitScript(() => {
     localStorage.setItem("reviewer.mockArchitecture", "empty");
     localStorage.setItem("reviewer.mockFindings", "none");
@@ -111,28 +111,12 @@ test("an analysis with no warnings says so in the Findings section", async ({ pa
   const section = page.getByTestId("overview-findings");
   await expect(section.getByTestId("findings-none")).toHaveText("No warnings in this analysis.");
   await expect(section.getByTestId("findings-copy")).toHaveCount(0);
-  await expect(section.getByTestId("findings-docs")).toHaveCount(0);
-});
-
-test("with finding kinds off, the Overview keeps its Architecture section and has no Findings", async ({ page }) => {
-  await withExperiments(page, "architecture");
-  await openOverview(page);
-  await expect(page.getByTestId("overview-architecture")).toBeVisible();
-  await expect(page.getByTestId("overview-jump-architecture")).toBeVisible();
-  await expect(page.getByTestId("overview-findings")).toHaveCount(0);
-  await expect(page.getByTestId("overview-jump-findings")).toHaveCount(0);
-  // And no comment on a finding, open list or step keys.
-  await page.getByTestId("sidebar-tab-units").click();
-  await openUnit(page, UNITS.charge);
-  await expect(page.getByTestId("unit-findings")).toHaveCount(0);
-  await page.getByTestId("findings-toggle").click();
-  await expect(page.getByTestId("finding-comment")).toHaveCount(0);
-  await page.keyboard.press(".");
-  await expect(page.getByTestId("line-flags")).toHaveCount(0);
+  // The docs it read still say the PR follows them.
+  await expect(section.getByTestId("findings-docs-none")).toBeVisible();
 });
 
 test("Comment on a finding opens a draft on its first diff line, holding its text", async ({ page }) => {
-  await withExperiments(page, "architecture,findingKinds");
+  await withExperiments(page, "architecture");
   await openOverview(page);
   const bug = page.getByTestId("overview-findings").locator('[data-testid="overview-finding"][data-kind="bug"]');
   await bug.hover();
@@ -150,7 +134,7 @@ test("Comment on a finding opens a draft on its first diff line, holding its tex
 });
 
 test("Comment is in the unit's list and the gutter popover; with no diff line among its places it is disabled", async ({ page }) => {
-  await withExperiments(page, "architecture,findingKinds");
+  await withExperiments(page, "architecture");
   await page.addInitScript(() => localStorage.setItem("reviewer.mockFindings", "unplaced"));
   await openPr(page);
   await openUnit(page, UNITS.reconcile);
@@ -165,13 +149,13 @@ test("Comment is in the unit's list and the gutter popover; with no diff line am
   await hunkHeader(page, "a1b2c3d4e5f60005").scrollIntoViewIfNeeded();
   await page.getByTestId("line-warning").click();
   const panel = page.getByTestId("line-flags");
-  await expect(panel.getByTestId("finding-comment")).toHaveCount(1);
+  await expect(panel.getByTestId("finding-comment")).toHaveCount(2);
   await panel.getByTestId("unit-finding").first().getByTestId("finding-comment").click();
   await expect(page.getByTestId("composer-textarea")).toHaveValue(new RegExp(BUG.replace(/[()]/g, "\\$&")));
 });
 
-test("with finding kinds on, a unit's findings open from its chip at body size", async ({ page }) => {
-  await withExperiments(page, "architecture,findingKinds");
+test("a unit's findings open from its chip at body size", async ({ page }) => {
+  await withExperiments(page, "architecture");
   await openPr(page);
   await openUnit(page, UNITS.charge);
   const toggle = page.getByTestId("findings-toggle");
@@ -185,7 +169,7 @@ test("with finding kinds on, a unit's findings open from its chip at body size",
 });
 
 test(". and , step through the findings' lines in reading order, opening each line's popover", async ({ page }) => {
-  await withExperiments(page, "architecture,findingKinds");
+  await withExperiments(page, "architecture");
   await openOverview(page);
   // From the Overview: the first stop is the charge unit's bug, on ledger.ts:17.
   await page.keyboard.press(".");
@@ -193,20 +177,18 @@ test(". and , step through the findings' lines in reading order, opening each li
   await expect(panel).toBeVisible();
   await expect(page.getByTestId("unit-header")).toContainText(UNITS.charge.slice(0, 30));
   await expect(panel.getByTestId("unit-finding").first()).toContainText(BUG);
-  // Onward: the reconciliation's warning on reconcile.ts:27, then its
-  // deviation on :114; past the last, back to the first.
-  await page.keyboard.press(".");
+  // The reconciliation's warning has its site there too, so it shares the stop.
   await expect(panel).toContainText(OTHER);
-  await expect(page.getByTestId("unit-header")).toContainText(UNITS.reconcile.slice(0, 30));
+  // Onward: the reconciliation's deviation on reconcile.ts:114; past the
+  // last, back to the first.
   await page.keyboard.press(".");
   await expect(panel).toContainText("Reconciler queries the ledger table itself");
+  await expect(page.getByTestId("unit-header")).toContainText(UNITS.reconcile.slice(0, 30));
   await page.keyboard.press(".");
   await expect(panel.getByTestId("unit-finding").first()).toContainText(BUG);
   // Back with ",": from the first, round to the last.
   await page.keyboard.press(",");
   await expect(panel).toContainText("Reconciler queries the ledger table itself");
-  await page.keyboard.press(",");
-  await expect(panel).toContainText(OTHER);
   await page.keyboard.press("Escape");
 
   await page.keyboard.press("?");

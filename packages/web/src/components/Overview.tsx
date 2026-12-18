@@ -1,11 +1,9 @@
 import { Fragment, useMemo, useRef, useState } from "react";
-import type { ArchitectureDeviation, Concept, PrDetail, RemoteConversationComment, RemoteReview, RemoteThread, ReviewUnit } from "../api/types";
+import type { Concept, PrDetail, RemoteConversationComment, RemoteReview, RemoteThread, ReviewUnit } from "../api/types";
 import { changeMix } from "../lib/changeMix";
 import { BehaviorTable } from "./BehaviorTable";
-import { ArchitectureSection } from "./experiments/Architecture";
-import { FindingsSection } from "./experiments/FindingsSection";
+import { FindingsSection } from "./FindingsSection";
 import { useExperiment } from "../lib/experiments";
-import { isLineInDiff } from "../lib/comments";
 import { unitProgress } from "../lib/diffModel";
 import { workUnits } from "../lib/generated";
 import { buildTimeline, latestVerdicts, type RevisionContext } from "../lib/reviews";
@@ -46,7 +44,6 @@ export function Overview({
   onOpenFile,
   onJumpToThread,
   onOpenCode,
-  onCommentWithRule,
   deviationFocus,
 }: {
   detail: PrDetail;
@@ -63,8 +60,6 @@ export function Overview({
   onJumpToThread: (thread: RemoteThread) => void;
   /** a unit, scrolled to a line of it (the architecture section's rows) */
   onOpenCode?: (unitId: string, file: string, line: number) => void;
-  /** a draft on a deviation's line quoting its rule; absent, the section offers none */
-  onCommentWithRule?: (deviation: ArchitectureDeviation) => void;
   /** the architecture deviation a unit opened, to scroll to and mark */
   deviationFocus?: { index: number; nonce: number } | null;
 }) {
@@ -84,17 +79,16 @@ export function Overview({
   const behaviorChanges = state.behaviorChanges;
   // The analysis writes one only where the repo documents its architecture.
   const architecture = useExperiment("architecture") ? state.architecture : undefined;
-  // With finding kinds on, every finding (deviations among them) is one
-  // section, in Architecture's place; any analysis has one, if only to say
-  // it found nothing.
-  const findings = useExperiment("findingKinds") && (ordered.length > 0 || Boolean(architecture));
+  // Every finding (deviations among them) is one section; any analysis has
+  // one, if only to say it found nothing.
+  const findings = ordered.length > 0 || Boolean(architecture);
   const sections = [
     descriptionFirst ? { id: "description", label: "Description" } : null,
     summary ? { id: "summary", label: "Summary" } : null,
     state.concepts?.length ? { id: "concepts", label: "Concepts" } : null,
     // Empty is the analysis saying nothing changes: a refactor, worth the section.
     behaviorChanges ? { id: "behavior", label: "Behavior" } : null,
-    findings ? { id: "findings", label: "Findings" } : architecture ? { id: "architecture", label: "Architecture" } : null,
+    findings ? { id: "findings", label: "Findings" } : null,
     state.fileNotes ? { id: "files", label: "Where it lands" } : null,
     mix.rows.length ? { id: "size", label: "Size" } : null,
     ordered.length ? { id: "reading", label: "Must read" } : null,
@@ -224,19 +218,6 @@ export function Overview({
               focus={deviationFocus}
             />
           ) : null}
-
-          <ArchitectureSection
-            architecture={findings ? undefined : architecture}
-            numbers={numbers}
-            units={new Set(ordered.map((u) => u.id))}
-            paths={new Set(detail.files.files.map((f) => f.path))}
-            inDiff={(file, line) => isLineInDiff(detail.files, file, line, "RIGHT")}
-            onOpenUnit={onOpenUnit}
-            onOpenFile={onOpenFile}
-            onOpenCode={onOpenCode ?? ((unitId) => onOpenUnit(unitId))}
-            onCommentWithRule={onCommentWithRule}
-            focus={deviationFocus}
-          />
 
           {/* Where the change lands, in the code: the shallow tree the analysis
               noted, before the units that read it. */}

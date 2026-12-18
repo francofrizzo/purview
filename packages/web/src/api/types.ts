@@ -96,7 +96,7 @@ export interface FilesJson {
 }
 
 export type FindingSeverity = "warning" | "note";
-/** what a warning says is wrong (the `findingKinds` experiment) */
+/** what a warning says is wrong */
 export type FindingKind = "bug" | "contract" | "untested";
 
 /**

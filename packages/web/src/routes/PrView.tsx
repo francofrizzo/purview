@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import type {
   Attention,
-  ArchitectureDeviation,
   AnalysisImportReport,
   ChatRef,
   FileEntry,
@@ -125,7 +124,6 @@ import { ReviewProgressBar } from "../components/ReviewProgressBar";
 import { useUnsavedDrafts } from "../lib/unsavedDrafts";
 import { Notice, NoticeStack, OfflineNotice } from "../components/Notices";
 import { Overview } from "../components/Overview";
-import { ruleCommentBody } from "../components/experiments/Architecture";
 import { visibleDescription } from "../lib/summaryText";
 import { TopBar } from "../components/TopBar";
 import { UNPLACED_TITLE, UnitSidebar } from "../components/UnitSidebar";
@@ -1026,10 +1024,9 @@ export function PrView() {
     [tab, units, overview, selectedUnitId, jumpToDiffHunk],
   );
 
-  // `.` and `,` (finding kinds on): the next or previous marked line, in
+  // `.` and `,`: the next or previous marked line, in
   // reading order across units, with its findings popover open. The last
   // stop is remembered so the next step goes on from it.
-  const findingKindsOn = useExperiment("findingKinds");
   const architectureOn = useExperiment("architecture");
   const lastFindingStop = useRef<string | null>(null);
   const stepFinding = useCallback(
@@ -1261,7 +1258,7 @@ export function PrView() {
         // Shift+b: line history on hover, on or off; plain b is the sidebar.
         e.preventDefault();
         updateSettings({ diffBlame: !settings.diffBlame });
-      } else if ((e.key === "." || e.key === ",") && findingKindsOn) {
+      } else if (e.key === "." || e.key === ",") {
         if (stepFinding(e.key === "." ? 1 : -1)) e.preventDefault();
       } else if (e.key === "a") {
         // Flip who new comments are for: GitHub review or notes for an agent.
@@ -1297,7 +1294,6 @@ export function PrView() {
   }, [
     chat,
     openSearch,
-    findingKindsOn,
     stepFinding,
     tab,
     units,
@@ -1432,20 +1428,8 @@ export function PrView() {
     },
     [detail, selectUnitFromSidebar],
   );
-  // "Comment with the rule": a draft on the deviation's line holding only the
-  // rule's quote. Text the reader already put away there wins.
-  const commentWithRule = useCallback(
-    (d: ArchitectureDeviation) => {
-      const target: CommentTarget = { subjectType: "line", file: d.code.file, line: d.code.line, side: "RIGHT" };
-      if (!unsavedBodyFor.current(target).trim()) unsaved.keep(target, ruleCommentBody(d));
-      openCodeAt(d.code.unit, d.code.file, d.code.line);
-      openComposer(target);
-    },
-    [openCodeAt, openComposer, unsaved.keep],
-  );
-  // "Comment" on a finding (finding kinds on): a draft on its first place
-  // that is a diff line, holding its text. Text the reader already put away
-  // there wins, as with the rule.
+  // "Comment" on a finding: a draft on its first place that is a diff line,
+  // holding its text. Text the reader already put away there wins.
   const commentFromFinding = useCallback(
     (place: CommentPlace, body: string) => {
       const target: CommentTarget = { subjectType: "line", file: place.file, line: place.line, side: place.side };
@@ -1990,7 +1974,6 @@ export function PrView() {
               onOpenFile={openFileFromText}
               onJumpToThread={(t) => jumpToComment({ file: t.path, line: t.line, side: t.side, threadId: t.id })}
               onOpenCode={openCodeAt}
-              onCommentWithRule={commentWithRule}
               deviationFocus={deviationFocus}
             />
           </CodeLinkContext.Provider>
@@ -2787,7 +2770,7 @@ export function PrView() {
               [["Z"], "fold / show skippable hunks"],
               [["n"], "comment (then a line number)"],
               [["a"], "comments for GitHub / for agent"],
-              ...(findingKindsOn ? [[[".", ","], "next / previous finding"] as [string[], string]] : []),
+              [[".", ","], "next / previous finding"],
             ]}
           />
           <ShortcutGroup

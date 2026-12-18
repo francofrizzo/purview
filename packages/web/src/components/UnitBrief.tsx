@@ -230,16 +230,14 @@ export function UnitBrief({
   const heart = heartOf(unit).length ? heartSegments(unit) : [];
   const files = generated ? [] : unitFiles(detail, unit);
   const mix = generated ? null : changeMix(detail.files.files, new Set(hunkIdsOf(unit)));
-  const kinds = useExperiment("findingKinds");
-  // Other units' warnings that cite this unit's lines show here too (with
-  // finding kinds on, those whose problem is in this unit's lines).
-  const cited = useMemo(() => (generated ? [] : citingFindings(detail, unit, kinds)), [generated, detail, unit, kinds]);
+  // Other units' warnings whose problem is in this unit's lines show here too.
+  const cited = useMemo(() => (generated ? [] : citingFindings(detail, unit)), [generated, detail, unit]);
   const warnings = shownFindings(unit.findings).length + cited.length;
-  // With finding kinds on, the unit's architecture deviations (written once,
+  // With Architecture on, the unit's deviations (written once,
   // in the Overview) count and show among its findings.
   const architectureOn = useExperiment("architecture");
   const deviations =
-    kinds && architectureOn
+    architectureOn
       ? (detail.state.architecture?.deviations ?? [])
           .map((deviation, index) => ({ index, deviation }))
           .filter(({ deviation }) => deviation.code.unit === unit.id)
@@ -366,7 +364,7 @@ export function UnitBrief({
             <UnitFileList detail={detail} unit={unit} onJump={onJumpHunk} />
           </div>
         ) : null}
-        {open === "findings" ? <FindingList findings={unit.findings ?? []} unit={unit} cited={cited} deviations={deviations} body={kinds} /> : null}
+        {open === "findings" ? <FindingList findings={unit.findings ?? []} unit={unit} cited={cited} deviations={deviations} body /> : null}
       </div>
 
       {/* The last row: the unit's history on the left, the unit's two

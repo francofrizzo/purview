@@ -5,6 +5,10 @@ heading is the version Purview reports, and the entries above the last one you
 saw are what "What's new" shows after an update. Written for the reader of the
 app, not for git: say what changed in the review, not which file moved.
 
+## Unreleased
+
+- **Findings in the Overview.** The Overview's Findings section lists every warning by kind (possible bug, contract break, untested), with Copy all for an agent and Comment on each. Each warning is marked once in the diff, where the problem is, and `.` / `,` step through those marks.
+
 ## 2026.12.16.2
 
 - **Clean up archived PRs.** Clean up archived PRs… in the home page's ⋯ menu removes every PR archived longer ago than a week, a month, 3 months or 6 months, after showing how many will go. `purview pr cleanup` and `POST /api/prs/cleanup` do the same.

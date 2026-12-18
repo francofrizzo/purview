@@ -1192,7 +1192,7 @@ describe("/api/config", () => {
       updateCheck: true,
       ampByDefault: false,
       agentGithubDrafts: false,
-      experiments: { architecture: false, findingKinds: false },
+      experiments: { architecture: false },
       effective: {
         // Medium is the harness's default now, not a value every config.json pins.
         analysisAgent: {

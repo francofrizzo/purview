@@ -332,7 +332,7 @@ function Gutter({
   selected?: boolean;
   /** the warnings the analysis found on this line (see `warningLines`), marked left of the number */
   warning?: LineFlag[];
-  /** their one kind (finding kinds on), drawn as its icon instead of the generic mark */
+  /** their one kind, drawn as its icon instead of the generic mark */
   warningKind?: LineFlagKind;
 } & Pick<GutterSelectProps, "onSelectDown" | "onSelectEnter">) {
   const interactive = Boolean(onSelectDown && number !== undefined);

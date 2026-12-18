@@ -147,8 +147,7 @@ export const EvidencePlaceSchema = z
   .regex(/^[^\s,;]+$/, "one place per entry: a path, path:line or a glob, with no words around it");
 
 /**
- * What a warning says is wrong (the `findingKinds` experiment; absent on
- * every warning written without it):
+ * What a warning says is wrong (absent on warnings written before kinds):
  *  - `bug` — the code does the wrong thing: a mishandled path, a missed site.
  *  - `contract` — it may be right here and still break what relies on it: a
  *    caller of a changed signature, a stored or published shape.

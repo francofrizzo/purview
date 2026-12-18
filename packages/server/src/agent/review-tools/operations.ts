@@ -127,7 +127,6 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
   if (!path.isAbsolute(root) || !Number.isInteger(revision) || revision < 1) throw new Error("Invalid review authority");
   const checkout = context.checkout ? fs.realpathSync(context.checkout) : undefined;
   const architectureOn = experimentOn("architecture", root);
-  const findingKindsOn = experimentOn("findingKinds", root);
   let active = true;
   let queue: Promise<unknown> = Promise.resolve();
   const current = () => core.loadState(key, root);
@@ -266,7 +265,6 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
     // An experiment that is off leaves no trace in what the run is shown:
     // its fields are dropped from the tool schemas (core still validates the
     // whole payload on save, so the stripped schema checks nothing less).
-    const hideFindingKind = findingKindsOn ? undefined : dropFindingKind;
     const tools = {
       analysis: architectureOn ? core.AnalysisSchema : core.AnalysisSchema.omit({ architecture: true }),
       patch: core.ReviewUnitPatchSchema,
@@ -277,7 +275,7 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
         const result = validated(() => core.setAnalysis(key, args, { checkout }, root));
         const warnings = renameWarnings(result.state.units);
         return { coverage: result.coverage, ...(warnings.length ? { warnings } : {}), remaining: core.remainingWorkFor(key, root) };
-      }, false, hideFindingKind);
+      }, false);
     else if (context.analysisMode === "incremental") {
       add("patch_units", "Atomically apply unit patches. Existing units accept partial fields; new units need full shape. changelogEntry records this revision's change. Finding evidence is a list of places (path, path:line or a glob searched), one per entry; finding text max 300.", z.object({
         units: z.array(z.object({ id: z.string().min(1), patch: tools.patch }).strict()).min(1).max(100),
@@ -286,7 +284,7 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
         const touched = new Set(result.unitIds);
         const warnings = [...result.warnings, ...renameWarnings(result.state.units.filter(u => touched.has(u.id)))];
         return { unitIds: result.unitIds, warnings, remaining: core.remainingWorkFor(key, root) };
-      }, false, hideFindingKind);
+      }, false);
       add("set_shape", "Replace the PR summary, the concepts, the file notes or the behavior changes without re-sending the analysis. A key present replaces that view whole; null drops concepts, file notes or behavior changes; an absent key leaves it.", tools.shape, args => {
         const state = validated(() => core.setShape(key, args, root, { checkout }));
         return { concepts: state.concepts?.length ?? 0, fileNotes: Object.keys(state.fileNotes ?? {}).length,
@@ -386,24 +384,3 @@ export function createReviewOperations(request: AgentRunRequest, harness: string
   };
 }
 
-/**
- * A tool's JSON schema without the `kind` of its findings: what an analysis
- * is shown while the `findingKinds` experiment is off. A finding is the
- * object whose properties hold `severity` and `evidence`.
- */
-export function dropFindingKind(json: Record<string, unknown>): Record<string, unknown> {
-  const walk = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(walk);
-    if (!node || typeof node !== "object") return node;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(node)) out[k] = walk(v);
-    const props = out.properties as Record<string, unknown> | undefined;
-    if (props && "severity" in props && "evidence" in props && "kind" in props) {
-      const { kind: _kind, ...rest } = props;
-      out.properties = rest;
-      if (Array.isArray(out.required)) out.required = out.required.filter((r) => r !== "kind");
-    }
-    return out;
-  };
-  return walk(json) as Record<string, unknown>;
-}

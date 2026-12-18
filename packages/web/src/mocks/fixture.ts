@@ -930,7 +930,7 @@ const units: ReviewUnit[] = [
       {
         severity: "warning",
         text: "The nightly run reads failed ledger rows as charges, so a declined card shows up as a missing gateway capture.",
-        evidence: ["src/billing/reconcile.ts:27", "src/billing/ledger.ts:17"],
+        evidence: ["src/billing/ledger.ts:17", "src/billing/reconcile.ts:27"],
       },
     ],
     hunks: [

@@ -1,19 +1,18 @@
 import { useContext, useMemo, useState, type ReactNode } from "react";
-import type { Architecture, ArchitectureDeviation, Finding, PrMeta, ReviewUnit } from "../../api/types";
-import { deviationForAgent } from "../../lib/architectureForAgent";
-import { findingRef, type LineFlagKind } from "../../lib/codeLinks";
-import { findingForAgent, findingsForAgent } from "../../lib/findingForAgent";
-import { CopyLink } from "../CopyForAgent";
-import { Evidence, FindingActionsContext, FLAG_LOOK, RowActions, UnitOf } from "../Findings";
-import { IconWarning } from "../icons";
-import { InlineMarkdown } from "../Markdown";
-import { SectionHead } from "../SectionHead";
-import { UiText } from "../UiText";
-import { CodeCell, DecisionList, RuleCell, SourcesButton, useFocusMark } from "./Architecture";
+import type { Architecture, ArchitectureDeviation, Finding, PrMeta, ReviewUnit } from "../api/types";
+import { deviationForAgent } from "../lib/architectureForAgent";
+import { findingRef, type LineFlagKind } from "../lib/codeLinks";
+import { findingForAgent, findingsForAgent } from "../lib/findingForAgent";
+import { CopyLink } from "./CopyForAgent";
+import { Evidence, FindingActionsContext, FLAG_LOOK, RowActions, UnitOf } from "./Findings";
+import { IconWarning } from "./icons";
+import { InlineMarkdown } from "./Markdown";
+import { SectionHead } from "./SectionHead";
+import { UiText } from "./UiText";
+import { CodeCell, DecisionList, RuleCell, SourcesButton, useFocusMark } from "./experiments/Architecture";
 
 /**
- * Every finding of the analysis in one place (the `findingKinds`
- * experiment, where it takes the Architecture section's place): the units'
+ * Every finding of the analysis in one place: the units'
  * warnings and, with Architecture on, the deviations, grouped by kind. Each
  * row opens its places and its unit, starts a comment, cites in the chat and
  * copies for an agent; ticked rows (or all, when none is) copy as one task
@@ -167,10 +166,12 @@ export function FindingsSection({
         </p>
       )}
 
-      {architecture && decisions.length ? (
+      {/* What the architecture check read, and the decisions the docs miss;
+          a PR that breaks no rule and decides nothing new says so. */}
+      {architecture ? (
         <div className="mt-8 border-t pt-3" style={{ borderColor: "var(--border)" }} data-testid="findings-docs">
           <p className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs" style={{ color: "var(--fg-faint)" }}>
-            <UiText className="font-medium">Worth documenting</UiText>
+            <UiText className="font-medium">{decisions.length ? "Worth documenting" : "Architecture docs"}</UiText>
             {architecture.sources.length ? <SourcesButton sources={architecture.sources} paths={paths} onOpenFile={onOpenFile} /> : null}
             {architecture.checked.length ? (
               <span data-testid="findings-docs-checked" data-tip={architecture.checked.map((c) => `“${c.rule}” (${c.source})`).join("\n")}>
@@ -178,7 +179,13 @@ export function FindingsSection({
               </span>
             ) : null}
           </p>
-          <DecisionList decisions={decisions} numbers={numbers} units={unitIds} onOpenUnit={onOpenUnit} />
+          {decisions.length ? (
+            <DecisionList decisions={decisions} numbers={numbers} units={unitIds} onOpenUnit={onOpenUnit} />
+          ) : !architecture.deviations.length ? (
+            <p className="text-[13px] leading-5" style={{ color: "var(--fg-muted)" }} data-testid="findings-docs-none">
+              <UiText>Follows the documented architecture.</UiText>
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>

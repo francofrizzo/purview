@@ -23,8 +23,8 @@ describe("commentPlace", () => {
 describe("findingStops", () => {
   it("lists the fixture's marked lines in reading order, once each", () => {
     const stops = findingStops(unitDisplayOrder(mockDetail.state.units), mockDetail.files.files, mockDetail.state.architecture!.deviations);
-    // The charge unit's bug, then the reconciliation's warning (ledger.ts:17 already a stop), then its deviation.
-    expect(stops).toEqual(["src/billing/ledger.ts:17", "src/billing/reconcile.ts:27", "src/billing/reconcile.ts:114"]);
+    // The charge unit's bug, then the reconciliation's warning (its site, ledger.ts:17, already a stop), then its deviation.
+    expect(stops).toEqual(["src/billing/ledger.ts:17", "src/billing/reconcile.ts:114"]);
   });
 });
 
@@ -116,11 +116,9 @@ describe("warningLines", () => {
     ]);
   });
 
-  it("with finding kinds on, marks only the warning's site: its first place in the PR's files", () => {
+  it("marks only the warning's site: its first place in the PR's files", () => {
     const finding: Finding = { severity: "warning", text: "w", evidence: ["src/payments/refund.ts:64", "ledger.ts:17", "src/api/pay.ts:9"] };
-    const units = [{ id: "u1", title: "One", findings: [finding] }];
-    expect([...warningLines(units, files, [], true).keys()]).toEqual(["src/billing/ledger.ts:17"]);
-    expect([...warningLines(units, files).keys()]).toEqual(["src/billing/ledger.ts:17", "src/api/pay.ts:9"]);
+    expect([...warningLines([{ id: "u1", title: "One", findings: [finding] }], files).keys()]).toEqual(["src/billing/ledger.ts:17"]);
   });
 
   it("gathers two warnings on one line, ignores notes and places without a line, and points each at its place in its unit", () => {

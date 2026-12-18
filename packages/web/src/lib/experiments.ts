@@ -19,11 +19,6 @@ export const EXPERIMENTS = [
     title: "Architecture",
     hint: "An Overview section holding the PR against the repo's documented architecture: the rules it breaks, the decisions the docs miss. Analyses write it once this is on.",
   },
-  {
-    id: "findingKinds",
-    title: "Finding kinds",
-    hint: "Each warning says what it is: a possible bug, a contract break or untested behavior; with Architecture on, deviations join them. The Overview lists them all in a Findings section, a unit's open in its brief, any starts a comment, and . / , step through their lines. Analyses write kinds once this is on.",
-  },
 ] as const satisfies readonly Experiment[];
 
 export type ExperimentId = (typeof EXPERIMENTS)[number]["id"];

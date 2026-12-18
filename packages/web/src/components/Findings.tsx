@@ -1,7 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { ArchitectureDeviation, ChatRef, Finding } from "../api/types";
 import { deviationForAgent } from "../lib/architectureForAgent";
-import { useExperiment } from "../lib/experiments";
 import { findingRef, type CommentPlace, type LineFlag, type LineFlagKind } from "../lib/codeLinks";
 import { refKey } from "../lib/chatRefs";
 import { findingForAgent } from "../lib/findingForAgent";
@@ -34,7 +33,7 @@ export interface FindingActions {
   openDeviation?: (index: number) => void;
   /** the PR's code linker, for a popover drawn outside the panes that provide it */
   linkFor?: ((text: string) => CodeLink | null) | null;
-  /** a new draft on a line of the diff, holding `body` (finding kinds on) */
+  /** a new draft on a line of the diff, holding `body` */
   comment?: (place: CommentPlace, body: string) => void;
   /** where a comment from these places goes: the first that is a diff line (see commentPlace) */
   placeFor?: (places: string[]) => CommentPlace | null;
@@ -51,12 +50,10 @@ export const LineFlagsOpenContext = createContext<{ flags: LineFlag[] | null; no
 /**
  * "Comment": a new draft on the first of `places` that is a line of the diff,
  * holding `body`. Where no place is one, it stays, disabled, saying why.
- * Nothing while finding kinds is off.
  */
 export function CommentAction({ places, body, labeled = false }: { places: string[]; body: string; labeled?: boolean }) {
-  const kinds = useExperiment("findingKinds");
   const { comment, placeFor } = useContext(FindingActionsContext);
-  if (!kinds || !comment || !placeFor) return null;
+  if (!comment || !placeFor) return null;
   const place = placeFor(places);
   const tip = place
     ? `Comment on ${place.file.slice(place.file.lastIndexOf("/") + 1)}:${place.line}${place.side === "LEFT" ? " (removed line)" : ""}, starting from this text`
@@ -84,7 +81,7 @@ export function CommentAction({ places, body, labeled = false }: { places: strin
 /**
  * The unit's warnings, each with where it was verified; on hover, a cite in
  * the chat and a copy for an agent. Other units' warnings that cite this
- * unit's lines follow, each naming its unit. With finding kinds on, each says
+ * unit's lines follow, each naming its unit. Each says
  * what it is, and the unit's architecture deviations (written once, in the
  * Overview) follow, each opening its row there.
  */
@@ -101,10 +98,9 @@ export function FindingList({
   cited?: { unit: { id: string; title: string }; index: number; finding: Finding }[];
   /** the Overview's deviations whose code sits in this unit, by their index there */
   deviations?: { index: number; deviation: ArchitectureDeviation }[];
-  /** at the brief's body size, not the small print (finding kinds on, where the list opens by itself) */
+  /** at the brief's body size, not the small print */
   body?: boolean;
 }) {
-  const kinds = useExperiment("findingKinds");
   const own = findings.map((finding, index) => ({ finding, index })).filter(({ finding }) => finding.severity === "warning");
   return (
     <ul className={body ? "space-y-2" : "space-y-1.5"} data-testid="unit-findings" data-size={body ? "body" : undefined}>
@@ -114,7 +110,7 @@ export function FindingList({
       {cited.map((c) => (
         <FindingRow key={`cited-${c.unit.id}-${c.index}`} finding={c.finding} unit={c.unit} index={c.index} from body={body} />
       ))}
-      {kinds ? deviations.map(({ index, deviation }) => <DeviationRow key={`deviation-${index}`} deviation={deviation} index={index} body={body} />) : null}
+      {deviations.map(({ index, deviation }) => <DeviationRow key={`deviation-${index}`} deviation={deviation} index={index} body={body} />)}
     </ul>
   );
 }
@@ -190,9 +186,8 @@ function FindingRow({
   /** at the brief's body size */
   body?: boolean;
 }) {
-  const kinds = useExperiment("findingKinds");
   const { cite, openUnit } = useContext(FindingActionsContext);
-  const look = kinds && f.kind ? FLAG_LOOK[f.kind] : null;
+  const look = f.kind ? FLAG_LOOK[f.kind] : null;
   const Icon = look?.Icon ?? IconWarning;
   const size = ROW_SIZE[body ? "body" : "small"];
   return (
@@ -306,13 +301,12 @@ const PLACES_SHOWN = 2;
  */
 export function Evidence({ places: all, className = "" }: { places: string[]; className?: string }) {
   const linkFor = useContext(CodeLinkContext);
-  const kinds = useExperiment("findingKinds");
   const [open, setOpen] = useState(false);
   const given = all.filter((p) => p !== ".");
-  // With finding kinds on, the problem is at its first place in the PR's
+  // The problem is at its first place in the PR's
   // files (the one marked in the diff), shown first; the others are what the
   // analysis read to confirm it.
-  const site = kinds ? given.findIndex((p) => /:\d/.test(p) && !p.includes("*") && linkFor?.(p)) : -1;
+  const site = given.findIndex((p) => /:\d/.test(p) && !p.includes("*") && linkFor?.(p));
   const places = site > 0 ? [given[site], ...given.filter((_, i) => i !== site)] : given;
   if (!places.length) return null;
   const shown = open ? places : places.slice(0, PLACES_SHOWN);

@@ -690,14 +690,13 @@ export function DiffPane({
     [hunks, highlight, detail.diff],
   );
   // The lines the analysis's warnings cite, marked in the new-side gutter.
-  // With finding kinds on, each mark shows its kind, and the architecture
-  // deviations' lines are marked too.
-  const kinds = useExperiment("findingKinds");
+  // Each mark shows its kind, and with Architecture on the deviations'
+  // lines are marked too.
   const architectureOn = useExperiment("architecture");
-  const deviations = kinds && architectureOn ? detail.state.architecture?.deviations : undefined;
+  const deviations = architectureOn ? detail.state.architecture?.deviations : undefined;
   const warnings = useMemo(
-    () => warningLines(detail.state.units, detail.files.files, deviations, kinds),
-    [detail.state.units, detail.files.files, deviations, kinds],
+    () => warningLines(detail.state.units, detail.files.files, deviations),
+    [detail.state.units, detail.files.files, deviations],
   );
   const warningAt = (path: string, line: number | undefined) =>
     line === undefined ? undefined : warnings.get(`${path}:${line}`);
@@ -711,7 +710,7 @@ export function DiffPane({
     [flagStep, warnings],
   );
   const warningKindAt = (path: string, line: number | undefined) => {
-    const flags = kinds && line !== undefined ? warnings.get(`${path}:${line}`) : undefined;
+    const flags = line !== undefined ? warnings.get(`${path}:${line}`) : undefined;
     return flags ? lineFlagKind(flags) : undefined;
   };
   // Its pure deletions: "K lines removed" markers, per hunk, by unified row,
