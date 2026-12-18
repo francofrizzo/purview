@@ -194,7 +194,6 @@ changes".
   out when the change spreads across several.
 - Two to six rows, ten at most. Order by what a user would notice first.
 
-<!-- experiment:architecture -->
 ### Architecture
 
 The PR held against the repo's documented architecture. Write `architecture` only when the
@@ -258,7 +257,6 @@ rows that matter.
   written in the doc's own voice, under an existing `heading` of the `target` doc.
 - On a refresh, `set-shape` replaces the view whole (`{"architecture": …}`); `null` drops it.
 
-<!-- /experiment:architecture -->
 ### File notes
 
 `fileNotes` is where the change lands, as a shallow tree: it maps a folder or a file of

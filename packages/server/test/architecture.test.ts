@@ -7,12 +7,11 @@ import { ArchitectureSchema, loadState, repoKeyOf, repoKeyToString, setGhRunner,
 import { reviewRunPrompt, reviewSystemPrompt } from "../src/agent/review-tools/prompts.js";
 import { createReviewOperations } from "../src/agent/review-tools/operations.js";
 import { createApp } from "../src/app.js";
-import { writeConfig } from "../src/config.js";
 import { skillDir } from "../src/skill-paths.js";
 import type { AgentRunRequest } from "../src/agent/types.js";
 import { buildFixture, key } from "./fixtures.js";
 
-/** The `architecture` experiment: asked for, shown and checked only while it is on. */
+/** The architecture view: asked for, shown and checked. */
 
 let root: string;
 let checkout: string;
@@ -39,7 +38,6 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-const on = () => writeConfig({ experiments: { architecture: true } }, root);
 const checkoutOf = () => ({ path: checkout, resolvedWorktree: false });
 const noCheckout = { resolvedWorktree: false };
 const request = (): AgentRunRequest => ({
@@ -60,24 +58,7 @@ const view = (quote = RULE) => ({
   decisions: [],
 });
 
-describe("with the experiment off", () => {
-  it("no prompt asks for it, first analysis or refresh", () => {
-    for (const incremental of [false, true]) {
-      expect(reviewRunPrompt(key, root, checkoutOf(), incremental)).not.toMatch(/ARCHITECTURE|architecture/);
-      expect(reviewSystemPrompt(key, root, { task: "analysis", incremental })).not.toContain("### Architecture");
-    }
-  });
-
-  it("the tools neither take the field nor show it", async () => {
-    const ops = createReviewOperations(request(), "test");
-    const tool = (name: string) => ops.tools.find((t) => t.name === name)!.schema as unknown as { shape: Record<string, unknown> };
-    expect(tool("set_analysis").shape).not.toHaveProperty("architecture");
-    expect(await ops.execute("review_context", {})).not.toHaveProperty("architecture");
-  });
-});
-
-describe("with the experiment on", () => {
-  beforeEach(on);
+describe("the architecture view", () => {
 
   it("the guide's section reaches the analysis, without its markers", () => {
     for (const incremental of [false, true]) {

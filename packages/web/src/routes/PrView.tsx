@@ -137,7 +137,6 @@ import { repoLabel } from "../lib/agentExport";
 import { rollbackMessage } from "../lib/rollback";
 import { unitForHunk } from "../lib/diffSearch";
 import { codeLinker, commentPlace, findingStops, hunkAtLine, nearestHunk, type CommentPlace } from "../lib/codeLinks";
-import { useExperiment } from "../lib/experiments";
 import {
   buildHighlight,
   changedUnitIds,
@@ -1027,12 +1026,11 @@ export function PrView() {
   // `.` and `,`: the next or previous marked line, in
   // reading order across units, with its findings popover open. The last
   // stop is remembered so the next step goes on from it.
-  const architectureOn = useExperiment("architecture");
   const lastFindingStop = useRef<string | null>(null);
   const stepFinding = useCallback(
     (dir: 1 | -1): boolean => {
       if (!detail) return false;
-      const deviations = architectureOn ? detail.state.architecture?.deviations : undefined;
+      const deviations = detail.state.architecture?.deviations;
       const stops = findingStops(sortUnitsForDisplay(detail.state.units), detail.files.files, deviations);
       if (!stops.length) return false;
       const at = lastFindingStop.current ? stops.indexOf(lastFindingStop.current) : -1;
@@ -1046,7 +1044,7 @@ export function PrView() {
       landOnLine(hunkId, path, { line, side: "RIGHT", openFlags: true });
       return true;
     },
-    [detail, architectureOn, landOnLine],
+    [detail, landOnLine],
   );
 
   // The same, for a part of the bar split by kind: the first unit, in

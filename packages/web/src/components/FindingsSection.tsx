@@ -9,11 +9,11 @@ import { IconWarning } from "./icons";
 import { InlineMarkdown } from "./Markdown";
 import { SectionHead } from "./SectionHead";
 import { UiText } from "./UiText";
-import { CodeCell, DecisionList, RuleCell, SourcesButton, useFocusMark } from "./experiments/Architecture";
+import { CodeCell, DecisionList, RuleCell, SourcesButton, useFocusMark } from "./Architecture";
 
 /**
  * Every finding of the analysis in one place: the units'
- * warnings and, with Architecture on, the deviations, grouped by kind. Each
+ * warnings and the architecture deviations, grouped by kind. Each
  * row opens its places and its unit, starts a comment, cites in the chat and
  * copies for an agent; ticked rows (or all, when none is) copy as one task
  * list. What the docs miss closes the section: notes, not findings.
@@ -74,7 +74,7 @@ export function FindingsSection({
   /** the units in reading order */
   ordered: ReviewUnit[];
   numbers: Map<string, number>;
-  /** the analysis's architecture, while that experiment is on */
+  /** the analysis's architecture, where the repo documents one */
   architecture?: Architecture;
   paths: Set<string>;
   onOpenUnit: (unitId: string) => void;

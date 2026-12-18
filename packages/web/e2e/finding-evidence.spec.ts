@@ -95,7 +95,6 @@ test("a finding copies as a task for an agent", async ({ page, context }) => {
 });
 
 test("a warning says its kind, and a unit's architecture deviation opens its Overview row", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "architecture"));
   await openPr(page);
   await openUnit(page, UNITS.charge);
   await page.getByTestId("findings-toggle").click();

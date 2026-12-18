@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ArchitectureDecision, ArchitectureDeviation } from "../../api/types";
-import { UnitNumber } from "../Chips";
-import { CopyPathButton } from "../DiffPane";
-import { FloatingPanel } from "../FloatingPanel";
-import { IconFile } from "../icons";
-import { InlineMarkdown } from "../Markdown";
-import { UiText } from "../UiText";
+import type { ArchitectureDecision, ArchitectureDeviation } from "../api/types";
+import { UnitNumber } from "./Chips";
+import { CopyPathButton } from "./DiffPane";
+import { FloatingPanel } from "./FloatingPanel";
+import { IconFile } from "./icons";
+import { InlineMarkdown } from "./Markdown";
+import { UiText } from "./UiText";
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 

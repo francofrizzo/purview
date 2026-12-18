@@ -8,6 +8,7 @@ app, not for git: say what changed in the review, not which file moved.
 ## Unreleased
 
 - **Findings in the Overview.** The Overview's Findings section lists every warning by kind (possible bug, contract break, untested), with Copy all for an agent and Comment on each. Each warning is marked once in the diff, where the problem is, and `.` / `,` step through those marks.
+- **Architecture deviations.** Where the repo documents its architecture, the Findings section lists the rules a PR may break, and the decisions worth adding to the docs. Repo settings → Architecture docs names which docs the analysis reads.
 
 ## 2026.12.16.2
 

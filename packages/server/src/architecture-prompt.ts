@@ -1,12 +1,10 @@
 import { loadState, readRepoConfig, repoKeyOf, type PrKey } from "@reviewer/core";
-import { experimentOn } from "./config.js";
 import { cachedCommitted } from "./team-config.js";
 
 /**
- * The run prompt's lines for the `architecture` experiment: where the repo's
+ * The run prompt's lines for the architecture view: where the repo's
  * architecture is documented (the repo setting's docs, or where to look) and
- * what to write from it. Empty while the experiment is off, so the prompt is
- * the one it was before the experiment existed. A refresh redraws the view
+ * what to write from it. A refresh redraws the view
  * only when the PR already has one: a repo whose docs an analysis did not
  * find is not searched again on every revision.
  */
@@ -15,7 +13,6 @@ export function architecturePrompt(
   root: string,
   opts: { incremental: boolean; hasCheckout: boolean },
 ): string {
-  if (!experimentOn("architecture", root)) return "";
   if (opts.incremental) {
     if (!loadState(key, root).architecture) return "";
     return "ARCHITECTURE: the PR has an `architecture` view (WRITING GUIDE, 'Architecture'). If this revision adds or fixes a deviation, makes a decision the docs miss, or makes a row untrue, redraw it whole with set_shape; otherwise leave it.";

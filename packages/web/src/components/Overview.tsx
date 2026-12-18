@@ -3,7 +3,6 @@ import type { Concept, PrDetail, RemoteConversationComment, RemoteReview, Remote
 import { changeMix } from "../lib/changeMix";
 import { BehaviorTable } from "./BehaviorTable";
 import { FindingsSection } from "./FindingsSection";
-import { useExperiment } from "../lib/experiments";
 import { unitProgress } from "../lib/diffModel";
 import { workUnits } from "../lib/generated";
 import { buildTimeline, latestVerdicts, type RevisionContext } from "../lib/reviews";
@@ -78,7 +77,7 @@ export function Overview({
   const descriptionFirst = settings.descriptionFirst && Boolean(description);
   const behaviorChanges = state.behaviorChanges;
   // The analysis writes one only where the repo documents its architecture.
-  const architecture = useExperiment("architecture") ? state.architecture : undefined;
+  const architecture = state.architecture;
   // Every finding (deviations among them) is one section; any analysis has
   // one, if only to say it found nothing.
   const findings = ordered.length > 0 || Boolean(architecture);

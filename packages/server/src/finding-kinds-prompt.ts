@@ -1,11 +1,9 @@
-import { experimentOn } from "./config.js";
-
 /**
  * The run prompt's line on findings: what `kind` each warning takes and
  * which of its places comes first. Empty without a checkout (no checkout, no
  * findings).
  */
-export function findingKindsPrompt(root: string, opts: { hasCheckout: boolean }): string {
+export function findingKindsPrompt(opts: { hasCheckout: boolean }): string {
   if (!opts.hasCheckout) return "";
   return [
     "FINDING KINDS: give every warning a `kind`.",
@@ -13,7 +11,6 @@ export function findingKindsPrompt(root: string, opts: { hasCheckout: boolean })
     "`contract`: it may work here and still break what relies on it (callers of a changed signature, a stored, published or migrated shape, a config other code reads).",
     "`untested`: a behavior it changes that no test covers; grep the tests before saying so.",
     "A warning's `evidence` starts with the one place where the problem is, a line this PR adds or changes when there is one; the places you read to confirm it follow. The app marks only that first place in the diff.",
-    // With the architecture experiment off, the prompt does not name it.
-    experimentOn("architecture", root) ? "A break with the documented architecture is not a finding: it belongs in `architecture`." : "",
-  ].filter(Boolean).join(" ");
+    "A break with the documented architecture is not a finding: it belongs in `architecture`.",
+  ].join(" ");
 }

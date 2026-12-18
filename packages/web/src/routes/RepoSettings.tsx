@@ -22,7 +22,6 @@ import {
   offersHarnessChoice,
 } from "../lib/agentSelection";
 import { parsePatternLines } from "../lib/generated";
-import { useExperiment } from "../lib/experiments";
 import { Markdown } from "../components/Markdown";
 import { Modal, useCloseModal, useModalBackground } from "../components/Modal";
 import { RepoDangerZone } from "../components/RepoActions";
@@ -119,18 +118,9 @@ function RepoSettingsBody({
   confirmRemove: boolean;
 }) {
   const save = useSaveRepoConfig(rkey);
-  // The `architecture` experiment's docs, only while it is on.
-  const architectureOn = useExperiment("architecture");
-  const nav = architectureOn
-    ? REPO_SETTINGS_NAV.map((g) =>
-        g.label === "Review"
-          ? { ...g, items: [...g.items.slice(0, 2), { id: "architecture", title: "Architecture docs" }, ...g.items.slice(2)] }
-          : g,
-      )
-    : REPO_SETTINGS_NAV;
 
   return (
-    <SettingsLayout groups={nav}>
+    <SettingsLayout groups={REPO_SETTINGS_NAV}>
       <Section id="overview" title="Overview">
         <dl className="flex flex-wrap gap-x-8 gap-y-2">
           <Stat label="Repository">
@@ -180,7 +170,7 @@ function RepoSettingsBody({
 
       <AnalysisSection config={config} save={save} />
       <RubricSection config={config} save={save} />
-      {architectureOn ? <ArchitectureDocsSection config={config} save={save} /> : null}
+      <ArchitectureDocsSection config={config} save={save} />
       <GeneratedSection config={config} save={save} />
       <ChatInstructionsSection config={config} save={save} />
       <WatchSection config={config} save={save} />
@@ -213,6 +203,7 @@ const REPO_SETTINGS_NAV: SettingsNavGroup[] = [
     items: [
       { id: "analysis", title: "Analysis" },
       { id: "rubric", title: "Rubric" },
+      { id: "architecture", title: "Architecture docs" },
       { id: "generated", title: "Generated files" },
       { id: "chat", title: "Chat instructions" },
     ],

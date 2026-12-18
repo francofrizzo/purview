@@ -6,7 +6,6 @@ import { hunkHint } from "../lib/hunkHints";
 import { InlineMarkdown } from "./Markdown";
 import { isRangeInDiff, lineAnchor } from "../lib/comments";
 import { lineFlagKind, warningLines } from "../lib/codeLinks";
-import { useExperiment } from "../lib/experiments";
 import { buildThreadGroups, itemCount, threadRange, type DisplayThread, type ThreadGroups } from "../lib/threads";
 import {
   buildMoveIndex,
@@ -690,10 +689,8 @@ export function DiffPane({
     [hunks, highlight, detail.diff],
   );
   // The lines the analysis's warnings cite, marked in the new-side gutter.
-  // Each mark shows its kind, and with Architecture on the deviations'
-  // lines are marked too.
-  const architectureOn = useExperiment("architecture");
-  const deviations = architectureOn ? detail.state.architecture?.deviations : undefined;
+  // Each mark shows its kind; the architecture deviations' lines are marked too.
+  const deviations = detail.state.architecture?.deviations;
   const warnings = useMemo(
     () => warningLines(detail.state.units, detail.files.files, deviations),
     [detail.state.units, detail.files.files, deviations],

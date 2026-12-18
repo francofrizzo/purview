@@ -75,7 +75,7 @@ export function reviewRunPrompt(key: PrKey, root: string, checkout: CheckoutReso
     correctionsNote(state),
     movedNote(summarizeMoves(files.filter(f => !f.generated))),
     architecturePrompt(key, root, { incremental, hasCheckout: Boolean(checkout.path && !checkout.error) }),
-    findingKindsPrompt(root, { hasCheckout: Boolean(checkout.path && !checkout.error) }),
+    findingKindsPrompt({ hasCheckout: Boolean(checkout.path && !checkout.error) }),
   ].filter(Boolean).join("\n\n");
 }
 

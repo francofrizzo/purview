@@ -353,7 +353,7 @@ The committed layer is the one your team shares. Put it in the repo you review:
 patterns: read at the PR head with `.gitattributes`, they decide what your local lists leave
 open.
 
-With the `architecture` experiment on, `"architectureDocs": ["docs/architecture.md"]` in
+`"architectureDocs": ["docs/architecture.md"]` in
 `.purview/config.json` names the docs an analysis holds the PR against; a list in the repo's
 local settings replaces it.
 

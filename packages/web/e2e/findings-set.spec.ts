@@ -7,9 +7,6 @@ import { UNITS, hunkHeader, openPr, openUnit } from "./helpers";
  * `.` / `,` stepping through the marked lines.
  */
 
-async function withExperiments(page: Page, ids: string) {
-  await page.addInitScript((ids) => localStorage.setItem("reviewer.mockExperiments", ids), ids);
-}
 
 async function openOverview(page: Page) {
   await openPr(page);
@@ -21,7 +18,6 @@ const BUG = "refundCharge() still keys off the raw orderId";
 const OTHER = "The nightly run reads failed ledger rows as charges";
 
 test("the Overview lists every finding by kind in Architecture's place", async ({ page }) => {
-  await withExperiments(page, "architecture");
   await openOverview(page);
   const section = page.getByTestId("overview-findings");
   await expect(section).toBeVisible();
@@ -66,7 +62,6 @@ test("the Overview lists every finding by kind in Architecture's place", async (
 
 test("the Findings section copies the ticked findings, or all of them, as one task list", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await withExperiments(page, "architecture");
   await openOverview(page);
   const section = page.getByTestId("overview-findings");
   const copy = section.getByTestId("findings-copy");
@@ -102,7 +97,6 @@ test("the Findings section copies the ticked findings, or all of them, as one ta
 });
 
 test("an analysis with no warnings says so in the Findings section", async ({ page }) => {
-  await withExperiments(page, "architecture");
   await page.addInitScript(() => {
     localStorage.setItem("reviewer.mockArchitecture", "empty");
     localStorage.setItem("reviewer.mockFindings", "none");
@@ -116,7 +110,6 @@ test("an analysis with no warnings says so in the Findings section", async ({ pa
 });
 
 test("Comment on a finding opens a draft on its first diff line, holding its text", async ({ page }) => {
-  await withExperiments(page, "architecture");
   await openOverview(page);
   const bug = page.getByTestId("overview-findings").locator('[data-testid="overview-finding"][data-kind="bug"]');
   await bug.hover();
@@ -134,7 +127,6 @@ test("Comment on a finding opens a draft on its first diff line, holding its tex
 });
 
 test("Comment is in the unit's list and the gutter popover; with no diff line among its places it is disabled", async ({ page }) => {
-  await withExperiments(page, "architecture");
   await page.addInitScript(() => localStorage.setItem("reviewer.mockFindings", "unplaced"));
   await openPr(page);
   await openUnit(page, UNITS.reconcile);
@@ -155,7 +147,6 @@ test("Comment is in the unit's list and the gutter popover; with no diff line am
 });
 
 test("a unit's findings open from its chip at body size", async ({ page }) => {
-  await withExperiments(page, "architecture");
   await openPr(page);
   await openUnit(page, UNITS.charge);
   const toggle = page.getByTestId("findings-toggle");
@@ -169,7 +160,6 @@ test("a unit's findings open from its chip at body size", async ({ page }) => {
 });
 
 test(". and , step through the findings' lines in reading order, opening each line's popover", async ({ page }) => {
-  await withExperiments(page, "architecture");
   await openOverview(page);
   // From the Overview: the first stop is the charge unit's bug, on ledger.ts:17.
   await page.keyboard.press(".");

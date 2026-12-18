@@ -5,7 +5,6 @@ import { orderUnitHunks, shownFindings, skippedIds } from "../lib/diffModel";
 import { citingFindings } from "../lib/codeLinks";
 import { changelogView } from "../lib/changelog";
 import { changeMix, fileChangeKind, formatShare } from "../lib/changeMix";
-import { useExperiment } from "../lib/experiments";
 import { useSettings, type UnitDetail } from "../lib/settings";
 import { noteFor } from "../lib/shape";
 import { filesOf, heartOf, heartSegments, hunkIdsOf } from "../lib/units";
@@ -233,15 +232,11 @@ export function UnitBrief({
   // Other units' warnings whose problem is in this unit's lines show here too.
   const cited = useMemo(() => (generated ? [] : citingFindings(detail, unit)), [generated, detail, unit]);
   const warnings = shownFindings(unit.findings).length + cited.length;
-  // With Architecture on, the unit's deviations (written once,
-  // in the Overview) count and show among its findings.
-  const architectureOn = useExperiment("architecture");
-  const deviations =
-    architectureOn
-      ? (detail.state.architecture?.deviations ?? [])
-          .map((deviation, index) => ({ index, deviation }))
-          .filter(({ deviation }) => deviation.code.unit === unit.id)
-      : [];
+  // The unit's architecture deviations (written once, in the Overview)
+  // count and show among its findings.
+  const deviations = (detail.state.architecture?.deviations ?? [])
+    .map((deviation, index) => ({ index, deviation }))
+    .filter(({ deviation }) => deviation.code.unit === unit.id);
   const flagged = warnings + deviations.length;
   // Entries are written by refreshes (r2 on): each says what that revision changed here.
   const revisions = changelogView(unit.changelog);

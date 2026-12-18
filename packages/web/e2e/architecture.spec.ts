@@ -1,13 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import { UNITS, lineRow, openPr } from "./helpers";
 
-/** The `architecture` experiment: deviations among the Overview's findings, and the docs it read, only while it is on. */
+/** The architecture view: deviations among the Overview's findings, and the docs it read. */
 
-async function openOverview(page: Page, opts: { on?: boolean; empty?: boolean } = {}) {
-  await page.addInitScript(({ on, empty }) => {
-    if (on) localStorage.setItem("reviewer.mockExperiments", "architecture");
-    if (empty) localStorage.setItem("reviewer.mockArchitecture", "empty");
-  }, { on: opts.on ?? true, empty: opts.empty ?? false });
+async function openOverview(page: Page, opts: { empty?: boolean } = {}) {
+  if (opts.empty) await page.addInitScript(() => localStorage.setItem("reviewer.mockArchitecture", "empty"));
   await openPr(page);
   await page.getByTestId("sidebar-tab-overview").click();
   await expect(page.getByTestId("overview-findings")).toBeVisible();
@@ -15,23 +12,10 @@ async function openOverview(page: Page, opts: { on?: boolean; empty?: boolean } 
 
 const deviationRow = (page: Page) => page.getByTestId("overview-findings").locator('[data-testid="overview-finding"][data-kind="deviation"]');
 
-test("off, the analysis's architecture shows nowhere; turned on in Settings, its deviations join the findings", async ({ page }) => {
-  await openOverview(page, { on: false });
-  await expect(deviationRow(page)).toHaveCount(0);
-  await expect(page.getByTestId("findings-docs")).toHaveCount(0);
-
-  // In-app: a reload would reset the mock's config.
-  await page.evaluate(() => {
-    history.pushState({}, "", "/settings");
-    dispatchEvent(new PopStateEvent("popstate"));
-  });
-  await page.getByTestId("experiment-architecture").click();
-  await expect(page.getByTestId("experiment-architecture")).toBeChecked();
-  await page.goBack();
-  await page.getByTestId("sidebar-tab-overview").click();
+test("the deviations join the findings, after behavior changes", async ({ page }) => {
+  await openOverview(page);
   await expect(deviationRow(page)).toHaveCount(1);
   await expect(page.getByTestId("findings-docs")).toBeVisible();
-  // The findings come after behavior changes.
   const order = await page.locator("[data-section]").evaluateAll((els) => els.map((e) => e.getAttribute("data-section")));
   expect(order.indexOf("findings")).toBe(order.indexOf("behavior") + 1);
 });
@@ -93,12 +77,7 @@ test("a PR that follows its docs says so, with the docs it read", async ({ page 
   await expect(docs.getByTestId("findings-docs-checked")).toHaveText("checked 4 rules");
 });
 
-test("the repo's architecture docs are a repo setting only while the experiment is on", async ({ page }) => {
-  await page.goto("/repo/github.com/acme/billing/settings");
-  await expect(page.getByTestId("settings-nav-rubric")).toBeVisible();
-  await expect(page.getByTestId("architecture-docs")).toHaveCount(0);
-
-  await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "architecture"));
+test("the repo's architecture docs are a repo setting", async ({ page }) => {
   await page.goto("/repo/github.com/acme/billing/settings");
   await expect(page.getByTestId("settings-nav-architecture")).toBeVisible();
   await page.getByTestId("architecture-docs").fill("docs/architecture.md\n\n docs/adr/ ");
@@ -108,7 +87,6 @@ test("the repo's architecture docs are a repo setting only while the experiment 
 });
 
 test("a repo's committed architecture docs show in its settings, and a local list replaces them", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("reviewer.mockExperiments", "architecture"));
   await page.goto("/repo/git.acme.dev/infra/terraform-modules/settings");
   const committed = page.getByTestId("committed-architecture-docs");
   await expect(committed).toContainText("docs/architecture.md, docs/adr/");
